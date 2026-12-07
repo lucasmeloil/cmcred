@@ -299,12 +299,13 @@ export const ClientAppInstallAndNotifyDock: React.FC = () => {
   const [showIOSModal, setShowIOSModal] = useState(false);
   const [busyNotify, setBusyNotify] = useState(false);
   const [notifPermission, setNotifPermission] = useState<string>(() => {
-    if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+    if (typeof window === 'undefined' || !('Notification' in window)) return 'default';
     return Notification.permission;
   });
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const canShowNotify = notifPermission !== 'unsupported' && notifPermission !== 'granted';
+  // Mantém o botão "Ativar Notificações" sempre visível no mobile (inclusive iPhone Safari antes de instalar) até ser concedido
+  const canShowNotify = notifPermission !== 'granted';
   const showInstallBtn = !isStandalone && canShowInstall;
 
   if (!showInstallBtn && !canShowNotify && !feedback) return null;

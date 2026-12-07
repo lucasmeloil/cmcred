@@ -117,7 +117,7 @@ const App: React.FC = () => {
       <Footer />
       <WhatsAppFloating />
       {/* Botões flutuantes na rota principal: Instalar App + Ativar Notificações para clientes */}
-      <div className="fixed bottom-20 left-4 z-40 md:bottom-6 md:left-6">
+      <div className="fixed bottom-24 left-3 z-[60] max-w-[calc(100vw-6.5rem)] md:bottom-6 md:left-6 md:max-w-none">
         <ClientAppInstallAndNotifyDock />
       </div>
       <BottomNav />
