@@ -318,6 +318,117 @@ export async function showProfessionalLocalNotification(payload: {
 }
 
 /**
+ * Ativa notificações push para CLIENTES no site público (sem exigir login)
+ * Exibe imediatamente a notificação oficial da CM CRED e registra inscrição Web Push quando VAPID estiver ativo.
+ */
+export async function enableClientPushNotifications(): Promise<{
+  success: boolean;
+  mode: 'webpush' | 'local_sw' | 'blocked' | 'ios_install_required';
+  message: string;
+}> {
+  const os = detectDeviceOS();
+  if (os === 'ios' && !isStandaloneMode()) {
+    return {
+      success: false,
+      mode: 'ios_install_required',
+      message:
+        'No iPhone/iPad, toque em Compartilhar → Adicionar à Tela de Início primeiro e abra pelo ícone CM Cred para ativar as notificações.',
+    };
+  }
+
+  if (typeof window === 'undefined' || !('Notification' in window) || !('serviceWorker' in navigator)) {
+    return {
+      success: false,
+      mode: 'blocked',
+      message: 'Este navegador não suporta notificações push.',
+    };
+  }
+
+  const permission = await Notification.requestPermission();
+  if (permission !== 'granted') {
+    return {
+      success: false,
+      mode: 'blocked',
+      message: 'Permissão de notificação bloqueada no navegador. Libere nas configurações do aparelho.',
+    };
+  }
+
+  const reg = (await navigator.serviceWorker.getRegistration('/')) || (await registerServiceWorker());
+  const vapidPublicKey = getVapidPublicKey();
+
+  let registeredWebPush = false;
+  if (reg && vapidPublicKey && 'pushManager' in reg) {
+    try {
+      let subscription = await reg.pushManager.getSubscription();
+      if (!subscription) {
+        subscription = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+        });
+      }
+      const subJson = subscription.toJSON();
+      const p256dh = subJson.keys?.p256dh || '';
+      const auth = subJson.keys?.auth || '';
+      if (subJson.endpoint && p256dh && auth) {
+        const { error } = await supabase.from('client_push_subscriptions').upsert(
+          {
+            endpoint: subJson.endpoint,
+            p256dh,
+            auth,
+            device_os: os,
+            user_agent: navigator.userAgent.slice(0, 240),
+            is_active: true,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'endpoint' }
+        );
+        if (!error) registeredWebPush = true;
+      }
+    } catch (err) {
+      console.warn('[CM CRED Client Push] Fallback local:', err);
+    }
+  }
+
+  await showProfessionalLocalNotification({
+    title: 'CM CRED • Notificações Ativadas',
+    body: 'Venha fazer seu empréstimo com a CM CRED, a melhor de Lagarto e região!',
+    url: '/',
+    tag: 'cmcred-client-welcome',
+  });
+
+  return {
+    success: true,
+    mode: registeredWebPush ? 'webpush' : 'local_sw',
+    message: 'Notificações ativadas! Você receberá avisos especiais da CM CRED.',
+  };
+}
+
+/**
+ * Dispara notificação promocional / atualização de taxas para todos os CLIENTES inscritos
+ */
+export async function sendClientPromoPush(payload?: {
+  title?: string;
+  body?: string;
+  url?: string;
+  tag?: string;
+}): Promise<void> {
+  try {
+    await supabase.functions.invoke('send-push', {
+      body: {
+        audience: 'clients',
+        eventType: 'client_rates_update',
+        title: payload?.title || 'CM CRED • Novas Taxas Disponíveis!',
+        body: payload?.body || 'Venha fazer seu empréstimo com a CM CRED, a melhor de Lagarto e região!',
+        url: payload?.url || '/',
+        tag: payload?.tag || 'cmcred-client-rates',
+      },
+    });
+  } catch {
+    // Silencioso no cliente para não interromper o salvamento das taxas
+  }
+}
+
+/**
  * Dispara push em segundo plano via Edge Function do Supabase (para celulares bloqueados da equipe)
  */
 export async function sendBackgroundPushAlert(payload: {

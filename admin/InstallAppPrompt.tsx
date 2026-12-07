@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Smartphone, Share, PlusSquare, X, CheckCircle2, BellRing } from 'lucide-react';
+import { Download, Smartphone, Share, PlusSquare, X, CheckCircle2, BellRing, Bell } from 'lucide-react';
+import { enableClientPushNotifications } from '../lib/pushNotifications';
 
 interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
@@ -287,4 +288,128 @@ export const IOSInstallGuideHost: React.FC = () => {
 
   if (!open) return null;
   return <IOSInstallGuideModal onClose={() => setOpen(false)} />;
+};
+
+/**
+ * Dock público (Clientes na rota principal):
+ * Reúne o botão "Instalar App" + "Ativar Notificações" para receber novidades/taxas da CM CRED
+ */
+export const ClientAppInstallAndNotifyDock: React.FC = () => {
+  const { canShowInstall, isStandalone, triggerInstall } = usePWAInstall();
+  const [showIOSModal, setShowIOSModal] = useState(false);
+  const [busyNotify, setBusyNotify] = useState(false);
+  const [notifPermission, setNotifPermission] = useState<string>(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+    return Notification.permission;
+  });
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  const canShowNotify = notifPermission !== 'unsupported' && notifPermission !== 'granted';
+  const showInstallBtn = !isStandalone && canShowInstall;
+
+  if (!showInstallBtn && !canShowNotify && !feedback) return null;
+
+  const handleInstallClick = async () => {
+    const res = await triggerInstall();
+    if (res === 'ios_guide') {
+      setShowIOSModal(true);
+    }
+  };
+
+  const handleEnableClientNotifs = async () => {
+    setBusyNotify(true);
+    try {
+      const res = await enableClientPushNotifications();
+      if (res.mode === 'ios_install_required') {
+        setShowIOSModal(true);
+      } else {
+        setFeedback(res.message);
+        if (typeof window !== 'undefined' && 'Notification' in window) {
+          setNotifPermission(Notification.permission);
+        }
+        window.setTimeout(() => setFeedback(null), 5000);
+      }
+    } finally {
+      setBusyNotify(false);
+    }
+  };
+
+  return (
+    <>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', alignItems: 'flex-start' }}>
+        {feedback && (
+          <div style={{
+            background: '#0a0b0e',
+            color: '#facc15',
+            border: '1px solid rgba(250, 204, 21, 0.45)',
+            borderRadius: '12px',
+            padding: '0.55rem 0.85rem',
+            fontSize: '0.75rem',
+            fontWeight: 700,
+            maxWidth: '280px',
+            boxShadow: '0 10px 24px rgba(0,0,0,0.4)'
+          }}>
+            {feedback}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+          {showInstallBtn && (
+            <button
+              type="button"
+              onClick={handleInstallClick}
+              title="Instalar App CM Cred na tela inicial do celular"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                background: 'linear-gradient(135deg, #0a0b0e 0%, #1c212c 100%)',
+                color: '#facc15',
+                border: '1px solid rgba(250, 204, 21, 0.5)',
+                borderRadius: '12px',
+                padding: '0.62rem 1rem',
+                fontSize: '0.8rem',
+                fontWeight: 800,
+                cursor: 'pointer',
+                boxShadow: '0 6px 18px rgba(0,0,0,0.35)',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              <Download size={15} />
+              <span>Instalar App</span>
+            </button>
+          )}
+
+          {canShowNotify && (
+            <button
+              type="button"
+              onClick={handleEnableClientNotifs}
+              disabled={busyNotify}
+              title="Ativar notificações da CM CRED no seu celular"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
+                color: '#0a0b0e',
+                border: '1px solid rgba(254, 240, 138, 0.7)',
+                borderRadius: '12px',
+                padding: '0.62rem 1rem',
+                fontSize: '0.8rem',
+                fontWeight: 900,
+                cursor: busyNotify ? 'not-allowed' : 'pointer',
+                boxShadow: '0 6px 18px rgba(217,119,6,0.35)',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              <Bell size={15} />
+              <span>{busyNotify ? 'Ativando...' : 'Ativar Notificações'}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {showIOSModal && <IOSInstallGuideModal onClose={() => setShowIOSModal(false)} />}
+    </>
+  );
 };

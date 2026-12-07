@@ -10,7 +10,8 @@ const corsHeaders = {
 };
 
 interface PushRequestPayload {
-  eventType?: 'new_loan' | 'new_lead' | 'loan_status' | 'finance_due' | 'machine_settlement';
+  audience?: 'staff' | 'clients';
+  eventType?: 'new_loan' | 'new_lead' | 'loan_status' | 'finance_due' | 'machine_settlement' | 'client_rates_update';
   title: string;
   body: string;
   url?: string;
@@ -50,37 +51,43 @@ Deno.serve(async (req) => {
     }
 
     const supabase = createClient(supabaseUrl, serviceRoleKey);
+    const isClientAudience = payload.audience === 'clients';
+    const tableName = isClientAudience ? 'client_push_subscriptions' : 'push_subscriptions';
 
     let query = supabase
-      .from('push_subscriptions')
+      .from(tableName)
       .select('*')
       .eq('is_active', true);
 
-    if (payload.targetUserIds && payload.targetUserIds.length > 0) {
-      query = query.in('user_id', payload.targetUserIds);
-    } else if (payload.targetRoles && payload.targetRoles.length > 0) {
-      query = query.in('user_role', payload.targetRoles);
+    if (!isClientAudience) {
+      if (payload.targetUserIds && payload.targetUserIds.length > 0) {
+        query = query.in('user_id', payload.targetUserIds);
+      } else if (payload.targetRoles && payload.targetRoles.length > 0) {
+        query = query.in('user_role', payload.targetRoles);
+      }
     }
 
     const { data: subscriptions, error: fetchError } = await query;
     if (fetchError) throw fetchError;
 
     const eventKey = payload.eventType;
-    const eligible = (subscriptions || []).filter((sub: any) => {
-      if (!eventKey) return true;
-      if (!sub.preferences || typeof sub.preferences !== 'object') return true;
-      return sub.preferences[eventKey] !== false;
-    });
+    const eligible = isClientAudience
+      ? (subscriptions || [])
+      : (subscriptions || []).filter((sub: any) => {
+          if (!eventKey) return true;
+          if (!sub.preferences || typeof sub.preferences !== 'object') return true;
+          return sub.preferences[eventKey] !== false;
+        });
 
     const notificationJson = JSON.stringify({
       title: payload.title,
       body: payload.body,
-      url: payload.url || '/admin',
+      url: payload.url || (isClientAudience ? '/' : '/admin'),
       tag: payload.tag || `cmcred-${eventKey || 'alert'}`,
       eventType: eventKey || 'general',
       requireInteraction: Boolean(payload.requireInteraction),
-      icon: '/icons/icon-192.png',
-      badge: '/icons/badge-96.png',
+      icon: '/icons/icon-192.png?v=2',
+      badge: '/icons/badge-96.png?v=2',
     });
 
     let deliveredCount = 0;
@@ -114,7 +121,7 @@ Deno.serve(async (req) => {
 
     if (expiredIds.length > 0) {
       await supabase
-        .from('push_subscriptions')
+        .from(tableName)
         .update({ is_active: false, updated_at: new Date().toISOString() })
         .in('id', expiredIds);
     }

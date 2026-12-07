@@ -11,7 +11,7 @@ import Footer from './components/Footer';
 import WhatsAppFloating from './components/WhatsAppFloating';
 import BottomNav from './components/BottomNav';
 import AdminPanel from './admin/AdminPanel';
-import { InstallAppButton, IOSInstallGuideHost } from './admin/InstallAppPrompt';
+import { ClientAppInstallAndNotifyDock, IOSInstallGuideHost } from './admin/InstallAppPrompt';
 import './lib/connectionManager';
 
 const App: React.FC = () => {
@@ -116,9 +116,9 @@ const App: React.FC = () => {
       </main>
       <Footer />
       <WhatsAppFloating />
-      {/* Botão flutuante discreto na rota principal para instalar o App do site (https://cmcredlagarto.com.br/) */}
+      {/* Botões flutuantes na rota principal: Instalar App + Ativar Notificações para clientes */}
       <div className="fixed bottom-20 left-4 z-40 md:bottom-6 md:left-6">
-        <InstallAppButton />
+        <ClientAppInstallAndNotifyDock />
       </div>
       <BottomNav />
       <IOSInstallGuideHost />

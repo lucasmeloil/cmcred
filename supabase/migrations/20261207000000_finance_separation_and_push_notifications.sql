@@ -126,3 +126,39 @@ CREATE POLICY "Authenticated can insert push logs"
   FOR INSERT
   TO authenticated
   WITH CHECK (true);
+
+-- =========================================================================
+-- PARTE 4: INSCRIÇÕES PUSH DE CLIENTES (SITE PÚBLICO / PROMOÇÕES E TAXAS)
+-- =========================================================================
+
+CREATE TABLE IF NOT EXISTS public.client_push_subscriptions (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  device_os TEXT CHECK (device_os IN ('android', 'ios', 'desktop', 'other')) DEFAULT 'other',
+  user_agent TEXT,
+  is_active BOOLEAN DEFAULT TRUE NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL,
+  updated_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_client_push_subscriptions_active
+  ON public.client_push_subscriptions (is_active);
+
+ALTER TABLE public.client_push_subscriptions ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Public clients can subscribe push" ON public.client_push_subscriptions;
+CREATE POLICY "Public clients can subscribe push"
+  ON public.client_push_subscriptions
+  FOR INSERT
+  TO anon, authenticated
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Public clients can refresh own push" ON public.client_push_subscriptions;
+CREATE POLICY "Public clients can refresh own push"
+  ON public.client_push_subscriptions
+  FOR UPDATE
+  TO anon, authenticated
+  USING (true)
+  WITH CHECK (true);

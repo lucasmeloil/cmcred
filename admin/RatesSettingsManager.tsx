@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from './AuthContext';
 import { supabase } from '../lib/supabase';
+import { sendClientPromoPush } from '../lib/pushNotifications';
 import { supabaseAdmin } from '../lib/supabaseAdmin';
 import MachinesManager from './MachinesManager';
 import { useRealtimeSync } from '../lib/useRealtimeSync';
@@ -239,6 +240,12 @@ const RatesSettingsManager: React.FC = () => {
         setHasChanges(false);
         addNotification(`Taxas da ${activeTable === 'tabela_1' ? 'Tabela 1' : 'Tabela 2'} salvas no Banco Supabase!`, 'sucesso');
         await logAudit('edição_taxas', `Taxas (${activeTable}) do simulador atualizadas no banco de dados.`);
+        sendClientPromoPush({
+          title: 'CM CRED • Novas Taxas Disponíveis!',
+          body: 'Venha fazer seu empréstimo com a CM CRED, a melhor de Lagarto e região!',
+          url: '/',
+          tag: 'cmcred-client-rates',
+        });
       } else {
         addNotification('Aviso: As taxas foram salvas localmente: ' + result.error, 'alerta');
       }
