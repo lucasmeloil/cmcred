@@ -16,6 +16,7 @@ import CardFlagsManager from './CardFlagsManager';
 import RatesSettingsManager from './RatesSettingsManager';
 import ReportsManager from './ReportsManager';
 import Tutorials from './Tutorials';
+import { InstallAppBanner } from './InstallAppPrompt';
 import { useDevToolsProtection } from '../lib/security';
 
 // Simple Error Boundary to prevent black screens
@@ -252,6 +253,7 @@ const AdminApp: React.FC = () => {
         position: 'relative'
       }}>
         <Topbar title={sectionInfo.title} subtitle={sectionInfo.subtitle} />
+        <InstallAppBanner />
         <main style={{ flex: 1, position: 'relative', width: '100%', maxWidth: '1600px', margin: '0 auto' }}>
           <ErrorBoundary key={activeSection}>
             <div style={{ animation: 'fadeIn 0.4s ease-out' }}>

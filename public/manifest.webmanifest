@@ -1,0 +1,49 @@
+{
+  "id": "/",
+  "name": "CM Cred — Soluções Financeiras",
+  "short_name": "CM Cred",
+  "description": "CM CRED Soluções Financeiras — Dinheiro na hora via Cartão de Crédito, FGTS e Consignado com as menores taxas do mercado.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#050608",
+  "theme_color": "#050608",
+  "lang": "pt-BR",
+  "categories": ["finance", "business"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png?v=2",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png?v=2",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png?v=2",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Simular Empréstimo",
+      "short_name": "Simular",
+      "url": "/#simulador",
+      "icons": [{ "src": "/icons/icon-192.png?v=2", "sizes": "192x192" }]
+    },
+    {
+      "name": "Contato",
+      "short_name": "Contato",
+      "url": "/#contato",
+      "icons": [{ "src": "/icons/icon-192.png?v=2", "sizes": "192x192" }]
+    }
+  ]
+}

@@ -2,7 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from './AuthContext';
 import { useData } from './DataContext';
 import { RealtimeStatusBadge } from './RealtimeStatusBadge';
-import { Search, Bell, Calendar, User, Layout, MessageSquare, AlertCircle, Menu, X } from 'lucide-react';
+import { InstallAppButton } from './InstallAppPrompt';
+import { PushSettingsModal } from './PushNotificationManager';
+import { Search, Bell, BellRing, Calendar, User, Layout, MessageSquare, AlertCircle, Menu, X } from 'lucide-react';
 
 interface TopbarProps {
   title: string;
@@ -13,6 +15,7 @@ const Topbar: React.FC<TopbarProps> = ({ title, subtitle }) => {
   const { notifications, markNotificationRead, unreadCount, toggleSidebar, sidebarOpen } = useAuth();
   const { syncStatus, lastSync, forceSync } = useData();
   const [showNotifs, setShowNotifs] = useState(false);
+  const [showPushSettings, setShowPushSettings] = useState(false);
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
 
   useEffect(() => {
@@ -87,7 +90,35 @@ const Topbar: React.FC<TopbarProps> = ({ title, subtitle }) => {
         </div>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? '0.75rem' : '1.25rem' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? '0.5rem' : '1rem' }}>
+        {/* Instalar App PWA (Android & iOS) */}
+        <InstallAppButton compact={isMobile} />
+
+        {/* Configurar Notificações Push na Tela Bloqueada */}
+        <button
+          type="button"
+          onClick={() => setShowPushSettings(true)}
+          title="Configurar notificações push no celular (tela bloqueada)"
+          style={{
+            background: '#fffbeb',
+            border: '1px solid #fde68a',
+            borderRadius: '12px',
+            cursor: 'pointer',
+            color: '#b45309',
+            padding: isMobile ? '0.55rem' : '0.6rem 0.9rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.4rem',
+            fontSize: '0.78rem',
+            fontWeight: 800,
+            whiteSpace: 'nowrap',
+            boxShadow: '0 2px 4px rgba(217,119,6,0.08)'
+          }}
+        >
+          <BellRing size={16} />
+          {!isMobile && <span>Alertas Push</span>}
+        </button>
+
         {/* Realtime Status Badge */}
         <RealtimeStatusBadge
           status={syncStatus || 'connected'}
@@ -190,13 +221,22 @@ const Topbar: React.FC<TopbarProps> = ({ title, subtitle }) => {
                     </div>
                   ))}
                 </div>
-                <div style={{ padding: '1rem', textAlign: 'center', background: '#f8fafc', borderTop: '1px solid #f1f5f9' }}>
-                  <button style={{ background: 'none', border: 'none', color: '#d97706', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer' }}>Ver tudo</button>
+                <div style={{ padding: '0.85rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f8fafc', borderTop: '1px solid #f1f5f9' }}>
+                  <button
+                    type="button"
+                    onClick={() => { setShowNotifs(false); setShowPushSettings(true); }}
+                    style={{ background: '#fffbeb', border: '1px solid #fde68a', color: '#b45309', fontWeight: 800, fontSize: '0.76rem', padding: '5px 10px', borderRadius: '8px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                  >
+                    <BellRing size={13} /> Ativar no Celular
+                  </button>
+                  <button type="button" onClick={() => setShowNotifs(false)} style={{ background: 'none', border: 'none', color: '#64748b', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer' }}>Fechar</button>
                 </div>
               </div>
             </>
           )}
         </div>
+
+        {showPushSettings && <PushSettingsModal onClose={() => setShowPushSettings(false)} />}
 
         {/* Dynamic Date */}
         {!isMobile && (

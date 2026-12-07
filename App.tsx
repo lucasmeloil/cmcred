@@ -11,6 +11,7 @@ import Footer from './components/Footer';
 import WhatsAppFloating from './components/WhatsAppFloating';
 import BottomNav from './components/BottomNav';
 import AdminPanel from './admin/AdminPanel';
+import { InstallAppButton, IOSInstallGuideHost } from './admin/InstallAppPrompt';
 import './lib/connectionManager';
 
 const App: React.FC = () => {
@@ -71,8 +72,27 @@ const App: React.FC = () => {
     currentPath.startsWith('/acesso') ||
     adminSections.some(sec => currentPath.includes(sec));
 
+  // Mantém o manifest PWA sincronizado com a rota atual (/ -> site principal | /admin -> painel admin)
+  React.useEffect(() => {
+    try {
+      const link = document.getElementById('app-manifest');
+      if (link) {
+        link.setAttribute('href', isPanel ? '/manifest-admin.webmanifest?v=3' : '/manifest.webmanifest?v=3');
+      }
+      const appleTitle = document.getElementById('apple-app-title');
+      if (appleTitle) {
+        appleTitle.setAttribute('content', isPanel ? 'CM Cred Admin' : 'CM Cred');
+      }
+    } catch {}
+  }, [isPanel]);
+
   if (isPanel) {
-    return <AdminPanel />;
+    return (
+      <>
+        <AdminPanel />
+        <IOSInstallGuideHost />
+      </>
+    );
   }
 
   return (
@@ -89,7 +109,12 @@ const App: React.FC = () => {
       </main>
       <Footer />
       <WhatsAppFloating />
+      {/* Botão flutuante discreto na rota principal para instalar o App do site (https://cmcredlagarto.com.br/) */}
+      <div className="fixed bottom-20 left-4 z-40 md:bottom-6 md:left-6">
+        <InstallAppButton />
+      </div>
       <BottomNav />
+      <IOSInstallGuideHost />
     </div>
   );
 };

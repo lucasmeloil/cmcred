@@ -2,10 +2,38 @@
 <html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>CM CRED — Soluções Financeiras | Empréstimos Rápidos e Seguros</title>
     <meta name="description" content="CM CRED Soluções Financeiras. Dinheiro na hora via Cartão de Crédito, FGTS e Consignado com as menores taxas do mercado. WhatsApp: (79) 99862-7907" />
-    <link rel="icon" type="image/png" href="/cmcred-logo.png" />
+    <link rel="icon" type="image/png" href="/icons/icon-192.png?v=2" />
+
+    <!-- PWA / App Instalável Android & iOS (Manifest dinâmico: / para clientes e /admin para painel) -->
+    <link id="app-manifest" rel="manifest" href="/manifest.webmanifest?v=3" />
+    <meta name="theme-color" content="#050608" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta id="apple-app-title" name="apple-mobile-web-app-title" content="CM Cred" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon-180.png?v=2" />
+    <script>
+      (function() {
+        var path = (window.location.pathname || '').toLowerCase();
+        var hash = (window.location.hash || '').toLowerCase();
+        var isAdminRoute =
+          path.indexOf('/admin') === 0 ||
+          path.indexOf('/consultor') === 0 ||
+          path.indexOf('/painel') === 0 ||
+          path.indexOf('/login') === 0 ||
+          path.indexOf('/acesso') === 0 ||
+          hash.indexOf('#admin') !== -1;
+        if (isAdminRoute) {
+          var link = document.getElementById('app-manifest');
+          if (link) link.setAttribute('href', '/manifest-admin.webmanifest?v=3');
+          var appleTitle = document.getElementById('apple-app-title');
+          if (appleTitle) appleTitle.setAttribute('content', 'CM Cred Admin');
+        }
+      })();
+    </script>
     <script>
       (function() {
         var origWarn = console.warn;
@@ -163,6 +191,14 @@
 
       .border-gold-glow {
         box-shadow: 0 0 25px rgba(212, 175, 55, 0.25);
+      }
+
+      /* Safe-Area para App Instalado (iPhone Notch / Dynamic Island e barra gestos Android) */
+      @media all and (display-mode: standalone) {
+        body {
+          padding-top: env(safe-area-inset-top);
+          padding-bottom: env(safe-area-inset-bottom);
+        }
       }
     </style>
   </head>

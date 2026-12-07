@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from './AuthContext';
+import { InstallAppButton } from './InstallAppPrompt';
 import { Shield, Mail, Lock, LogIn, CheckCircle, AlertCircle, ArrowRight, ArrowLeft } from 'lucide-react';
 
 const AdminLogin: React.FC = () => {
@@ -243,7 +244,11 @@ const AdminLogin: React.FC = () => {
             </button>
           </form>
 
-          <div style={{ marginTop: '2.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem', color: '#64748b', fontSize: '0.85rem', fontWeight: 600 }}>
+          <div style={{ marginTop: '1.25rem', display: 'flex', justifyContent: 'center' }}>
+            <InstallAppButton />
+          </div>
+
+          <div style={{ marginTop: '1.75rem', display: 'flex', alignItems: 'center', gap: '0.75rem', color: '#64748b', fontSize: '0.85rem', fontWeight: 600 }}>
             <Shield size={16} color="#d97706" /> 
             Conexão Segura e Criptografada — CM CRED Oficial
           </div>

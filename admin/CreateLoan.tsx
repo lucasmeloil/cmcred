@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
 import { supabaseAdmin } from '../lib/supabaseAdmin';
+import { sendBackgroundPushAlert } from '../lib/pushNotifications';
 import { useAuth } from './AuthContext';
 import {
   Wallet,
@@ -519,8 +520,8 @@ const CreateLoan: React.FC = () => {
 
       const createdLoanId = insertedLoans && insertedLoans[0] ? insertedLoans[0].id : null;
 
-      // Lançamento automático no fluxo financeiro da empresa
-      const financeEntries = [
+      // Lançamento automático no fluxo financeiro da empresa (classificado como operacional)
+      const financeEntriesCore = [
         {
           loan_id: createdLoanId,
           description: `Repasse PIX ao Cliente: ${personName}`,
@@ -544,6 +545,11 @@ const CreateLoan: React.FC = () => {
           machine_id: formData.machine_id ? Number(formData.machine_id) || null : null
         }
       ];
+      const financeEntries = financeEntriesCore.map(entry => ({
+        ...entry,
+        scope: 'operational',
+        payment_method: entry.type === 'payable' ? 'PIX' : 'Maquininha'
+      }));
 
       let finError: any = null;
       try {
@@ -553,6 +559,11 @@ const CreateLoan: React.FC = () => {
         );
         const finRes: any = await Promise.race([finQueryPromise, finTimeoutPromise]);
         finError = finRes?.error;
+        // Fallback seguro caso migração das novas colunas ainda não tenha sido aplicada no banco
+        if (finError && String(finError.message || '').toLowerCase().includes('column')) {
+          const fallbackRes: any = await supabase.from('finance').insert(financeEntriesCore);
+          finError = fallbackRes?.error;
+        }
       } catch (err) {
         finError = err;
       }
@@ -560,7 +571,10 @@ const CreateLoan: React.FC = () => {
       if (finError && supabaseAdmin) {
         console.warn('Fallback com supabaseAdmin no insert de finance:', finError.message);
         try {
-          const adminFinRes = await supabaseAdmin.from('finance').insert(financeEntries);
+          let adminFinRes = await supabaseAdmin.from('finance').insert(financeEntries);
+          if (adminFinRes.error && String(adminFinRes.error.message || '').toLowerCase().includes('column')) {
+            adminFinRes = await supabaseAdmin.from('finance').insert(financeEntriesCore);
+          }
           finError = adminFinRes.error;
         } catch {}
       }
@@ -581,6 +595,16 @@ const CreateLoan: React.FC = () => {
         id: currentUser?.id,
         name: currentUser?.nome || currentUser?.email || 'Consultor',
         role: currentUser?.perfil
+      });
+
+      // Push em segundo plano (tela bloqueada Android & iOS) para Administradores e Gestores
+      sendBackgroundPushAlert({
+        eventType: 'new_loan',
+        title: 'CM CRED • Nova Operação Registrada',
+        body: `${personName} • PIX R$ ${formatCurrency(pixToClient)} (${formData.installments}x ${machineLabel}) • Por ${currentUser?.nome || 'Equipe'}`,
+        url: '/admin#solicitacoes',
+        targetRoles: ['admin', 'manager'],
+        tag: `loan-${createdLoanId || Date.now()}`,
       });
 
       setSuccess(true);

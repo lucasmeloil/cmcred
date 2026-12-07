@@ -26,5 +26,6 @@ mcp-config.json
 *.js
 !vite.config.js
 !tailwind.config.js
+!public/sw.js
 
 

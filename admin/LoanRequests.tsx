@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
 import { supabaseAdmin } from '../lib/supabaseAdmin';
+import { sendBackgroundPushAlert } from '../lib/pushNotifications';
 import { useAuth } from './AuthContext';
 import { 
   FileText, Search, Filter, Calendar, CheckCircle2, XCircle, Clock, 
@@ -434,8 +435,23 @@ const LoanRequests: React.FC = () => {
         error = adminRes.error;
       }
       if (error) throw error;
-      addNotification(`Status atualizado para "${statusConfig[newStatus]?.label || newStatus}"`, 'sucesso');
+      const statusLabel = statusConfig[newStatus]?.label || newStatus;
+      addNotification(`Status atualizado para "${statusLabel}"`, 'sucesso');
       await logAudit('atualização_status', `Contrato ${id.slice(0, 8)} alterado para ${newStatus}`);
+
+      const targetLoan = loans.find(l => l.id === id);
+      if (targetLoan) {
+        sendBackgroundPushAlert({
+          eventType: 'loan_status',
+          title: `CM CRED • Contrato ${statusLabel}`,
+          body: `Cliente ${targetLoan.lead_name || 'Identificado'} (R$ ${Number(targetLoan.requested_amount || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}) atualizado para ${statusLabel}.`,
+          url: '/admin#solicitacoes',
+          targetUserIds: targetLoan.consultant_id ? [targetLoan.consultant_id] : undefined,
+          targetRoles: targetLoan.consultant_id ? undefined : ['admin', 'manager'],
+          tag: `loan-status-${id}`,
+        });
+      }
+
       fetchInitialData();
       setSelected(null);
     } catch (err: any) {

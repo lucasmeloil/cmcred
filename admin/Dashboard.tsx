@@ -22,7 +22,8 @@ import {
   Layers,
   ShieldAlert,
   Percent,
-  PercentIcon
+  PercentIcon,
+  Calendar
 } from 'lucide-react';
 import { calculateLoanFinancials } from '../lib/rates';
 import { useAuth } from './AuthContext';
@@ -32,51 +33,123 @@ import { loadCachedData, saveCachedData, withQueryTimeout } from '../lib/dataCac
 
 const CACHE_KEY_DASH_STATS = 'cmcred_cache_dashboard_stats';
 const CACHE_KEY_DASH_LOANS = 'cmcred_cache_dashboard_loans';
+const CACHE_KEY_DASH_FINANCE = 'cmcred_cache_dashboard_finance';
+
+type DashboardPeriod = 'day' | 'week' | 'month' | 'year' | 'all';
+
+const PERIOD_LABELS: Record<DashboardPeriod, string> = {
+  day: 'Hoje',
+  week: 'Semana',
+  month: 'Mês',
+  year: 'Ano',
+  all: 'Todo o Período',
+};
 
 const StatCard: React.FC<{
   icon: React.ReactNode; label: string; value: string | number;
   sub?: string; color?: string; trendType?: 'up' | 'down' | 'neutral'; trendText?: string;
-}> = ({ icon, label, value, sub, color = '#d97706', trendType, trendText }) => (
-  <div style={{
-    background: '#ffffff',
-    border: `1px solid #f1f5f9`,
-    borderRadius: '24px', padding: '1.5rem',
-    display: 'flex', flexDirection: 'column', gap: '0.75rem',
-    boxShadow: '0 4px 6px -1px rgba(0,0,0,0.02), 0 2px 4px -2px rgba(0,0,0,0.02)',
-    transition: 'all 0.2s ease-in-out',
-    position: 'relative',
-    overflow: 'hidden'
-  }} className="dashboard-card">
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+}> = ({ icon, label, value, sub, color = '#d97706', trendType, trendText }) => {
+  const badgeStyle =
+    trendType === 'up'
+      ? { color: '#047857', bg: '#ecfdf5', border: '#a7f3d0', icon: <ArrowUpRight size={13} /> }
+      : trendType === 'down'
+        ? { color: '#be123c', bg: '#fff1f2', border: '#fecdd3', icon: <ArrowDownRight size={13} /> }
+        : { color: '#475569', bg: '#f1f5f9', border: '#e2e8f0', icon: <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: color, display: 'inline-block' }} /> };
+
+  return (
+    <div style={{
+      background: 'linear-gradient(180deg, #ffffff 0%, #fcfcfd 100%)',
+      border: '1px solid #e2e8f0',
+      borderRadius: '22px',
+      padding: '1.35rem 1.45rem 1.4rem',
+      display: 'flex',
+      flexDirection: 'column',
+      gap: '0.9rem',
+      boxShadow: '0 10px 24px -10px rgba(15, 23, 42, 0.08), 0 2px 6px -2px rgba(15, 23, 42, 0.04)',
+      transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+      position: 'relative',
+      overflow: 'hidden'
+    }} className="dashboard-card">
+      {/* Top gradient accent bar */}
       <div style={{
-        width: '48px', height: '48px',
-        borderRadius: '16px',
-        background: `${color}15`,
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        color: color
-      }}>
-        {icon}
-      </div>
-      {trendType && (
-        <span style={{
-          display: 'inline-flex', alignItems: 'center', gap: '0.25rem',
-          fontSize: '0.75rem', fontWeight: 800,
-          color: trendType === 'up' ? '#d97706' : '#ef4444',
-          background: trendType === 'up' ? '#fffbeb' : '#fef2f2',
-          padding: '0.25rem 0.6rem', borderRadius: '20px'
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        height: '3.5px',
+        background: `linear-gradient(90deg, ${color}, ${color}55)`
+      }} />
+
+      {/* Subtle ambient corner glow */}
+      <div style={{
+        position: 'absolute',
+        top: '-28px',
+        right: '-28px',
+        width: '105px',
+        height: '105px',
+        borderRadius: '50%',
+        background: `radial-gradient(circle, ${color}16 0%, transparent 70%)`,
+        pointerEvents: 'none'
+      }} />
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', position: 'relative', zIndex: 1 }}>
+        <div style={{
+          width: '46px',
+          height: '46px',
+          borderRadius: '15px',
+          background: `linear-gradient(135deg, ${color} 0%, ${color}cc 100%)`,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: '#ffffff',
+          boxShadow: `0 8px 18px -4px ${color}55`
         }}>
-          {trendType === 'up' ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
-          {trendText}
-        </span>
-      )}
+          {icon}
+        </div>
+        {trendType && (
+          <span style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.3rem',
+            fontSize: '0.72rem',
+            fontWeight: 800,
+            color: badgeStyle.color,
+            background: badgeStyle.bg,
+            border: `1px solid ${badgeStyle.border}`,
+            padding: '0.28rem 0.65rem',
+            borderRadius: '999px',
+            letterSpacing: '0.2px'
+          }}>
+            {badgeStyle.icon}
+            {trendText}
+          </span>
+        )}
+      </div>
+
+      <div style={{ position: 'relative', zIndex: 1 }}>
+        <div style={{ color: '#64748b', fontSize: '0.73rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.7px' }}>
+          {label}
+        </div>
+        <div style={{
+          color: '#0f172a',
+          fontSize: '1.78rem',
+          fontWeight: 900,
+          marginTop: '0.3rem',
+          letterSpacing: '-0.03em',
+          fontVariantNumeric: 'tabular-nums',
+          lineHeight: 1.15
+        }}>
+          {value}
+        </div>
+        {sub && (
+          <div style={{ color: '#64748b', fontSize: '0.76rem', marginTop: '0.45rem', fontWeight: 600, lineHeight: 1.35 }}>
+            {sub}
+          </div>
+        )}
+      </div>
     </div>
-    <div>
-      <div style={{ color: '#64748b', fontSize: '0.85rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>{label}</div>
-      <div style={{ color: '#0f172a', fontSize: '1.75rem', fontWeight: 900, marginTop: '0.25rem', letterSpacing: '-0.5px' }}>{value}</div>
-      {sub && <div style={{ color: '#94a3b8', fontSize: '0.78rem', marginTop: '0.25rem', fontWeight: 600 }}>{sub}</div>}
-    </div>
-  </div>
-);
+  );
+};
 
 const MetricPill: React.FC<{
   label: string; value: string | number; subValue?: string; color?: string; icon?: React.ReactNode;
@@ -140,12 +213,47 @@ const Dashboard: React.FC = () => {
                   currentUser?.perfil === 'admin';
   const isConsultant = !isAdmin && (currentUser?.perfil === 'consultant' || currentUser?.perfil === 'operator' || currentUser?.perfil === 'consultor_externo');
 
-  const [stats, setStats] = useState(() => loadCachedData(CACHE_KEY_DASH_STATS, DEFAULT_DASHBOARD_STATS) || DEFAULT_DASHBOARD_STATS);
-  const [recentLoans, setRecentLoans] = useState<any[]>(() => loadCachedData<any[]>(CACHE_KEY_DASH_LOANS, []) || []);
+  const [allLoans, setAllLoans] = useState<any[]>(() => loadCachedData<any[]>(CACHE_KEY_DASH_LOANS, []) || []);
+  const [allFinance, setAllFinance] = useState<any[]>(() => loadCachedData<any[]>(CACHE_KEY_DASH_FINANCE, []) || []);
+  const [totalLeadsCount, setTotalLeadsCount] = useState<number>(0);
+  const [periodFilter, setPeriodFilter] = useState<DashboardPeriod>('all');
   const [loading, setLoading] = useState<boolean>(() => !(loadCachedData<any[]>(CACHE_KEY_DASH_LOANS)?.length));
-  const recentLoansRef = useRef(recentLoans);
-  useEffect(() => { recentLoansRef.current = recentLoans; }, [recentLoans]);
+  const recentLoansRef = useRef(allLoans);
+  useEffect(() => { recentLoansRef.current = allLoans; }, [allLoans]);
   const [activeTab, setActiveTab] = useState<'vendas' | 'operacoes'>('vendas');
+
+  // Filtragem dinâmica por período selecionado (Dia, Semana, Mês, Ano ou Todo o Período)
+  const isDateInPeriod = useCallback((isoDate?: string | null, period: DashboardPeriod = 'all') => {
+    if (period === 'all') return true;
+    if (!isoDate) return false;
+    const target = new Date(isoDate);
+    if (isNaN(target.getTime())) return false;
+
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+
+    if (period === 'day') {
+      return target >= startOfToday;
+    }
+    if (period === 'week') {
+      const startOfWeek = new Date(startOfToday);
+      startOfWeek.setDate(startOfWeek.getDate() - 6);
+      return target >= startOfWeek;
+    }
+    if (period === 'month') {
+      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+      return target >= startOfMonth;
+    }
+    if (period === 'year') {
+      const startOfYear = new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0);
+      return target >= startOfYear;
+    }
+    return true;
+  }, []);
+
+  const recentLoans = useMemo(() => {
+    return allLoans.filter(l => isDateInPeriod(l.created_at, periodFilter));
+  }, [allLoans, periodFilter, isDateInPeriod]);
 
   const myOperations = useMemo(() => {
     return recentLoans.filter(l => {
@@ -156,6 +264,182 @@ const Dashboard: React.FC = () => {
       return false;
     });
   }, [recentLoans, currentUser]);
+
+  const stats = useMemo(() => {
+    const loans = recentLoans;
+    const finance = allFinance.filter(f => isDateInPeriod(f.due_date || f.created_at, periodFilter));
+
+    let totalPIX = 0;
+    let totalApproved = 0;
+    let totalProfit = 0; // Lucro Líquido Real que SOBRA para a CM CRED
+    let totalGrossProfit = 0; // Juros Brutos da Operação
+    let totalCommission = 0;
+    let totalMachineFees = 0;
+
+    loans.forEach(l => {
+      const fin = calculateLoanFinancials(l);
+      totalPIX += fin.netAmount;
+      totalApproved += fin.grossAmount;
+      totalGrossProfit += fin.operationProfit;
+      if (isAdmin || l.consultant_id === currentUser?.id) {
+        totalCommission += fin.commissionAmount;
+      }
+      totalMachineFees += fin.machineFeeAmount;
+      totalProfit += fin.companyNetProfit;
+    });
+
+    totalPIX = Number(totalPIX.toFixed(2));
+    totalApproved = Number(totalApproved.toFixed(2));
+    totalProfit = Number(totalProfit.toFixed(2));
+    totalGrossProfit = Number(totalGrossProfit.toFixed(2));
+    totalMachineFees = Number(totalMachineFees.toFixed(2));
+    totalCommission = Number(totalCommission.toFixed(2));
+
+    const averageTicket = loans.length > 0 ? Number((totalPIX / loans.length).toFixed(2)) : 0;
+
+    // Caixa disponível e contas a receber
+    let availableCash = 0;
+    let pendingReceivables = 0;
+    finance.forEach(f => {
+      const amount = Number(f.amount) || 0;
+      if (f.status === 'paid') {
+        if (f.type === 'receivable') availableCash += amount;
+        if (f.type === 'payable') availableCash -= amount;
+      }
+      if (f.status === 'pending' && f.type === 'receivable') {
+        pendingReceivables += amount;
+      }
+    });
+    availableCash = Number(availableCash.toFixed(2));
+    pendingReceivables = Number(pendingReceivables.toFixed(2));
+
+    // Mapas de adquirentes e bancos
+    const bankMap: Record<string, number> = {};
+    const machineMap: Record<string, number> = {};
+    loans.forEach(l => {
+      const bName = l.banks?.name || 'Não Informado';
+      const mName = l.machines?.name || 'Stone Smart POS';
+      bankMap[bName] = (bankMap[bName] || 0) + (Number(l.requested_amount) || 0);
+      machineMap[mName] = (machineMap[mName] || 0) + (Number(l.requested_amount) || 0);
+    });
+
+    // Taxas operacionais
+    const conversionRate = (loans.length / (totalLeadsCount || 1)) * 100;
+    const averageInterestRate = loans.length > 0
+      ? loans.reduce((acc, l) => acc + (Number(l.interest_rate) || 0), 0) / loans.length
+      : 0;
+    const pendingOperationsCount = loans.filter(l => l.status === 'pending' || l.status === 'in analysis').length;
+
+    // Preferência de Parcelamento
+    const installmentGroups = {
+      '1x (À vista)': 0,
+      '2x a 6x': 0,
+      '7x a 12x': 0,
+      '13x a 18x': 0
+    };
+    loans.forEach(l => {
+      const inst = Number(l.installments) || 1;
+      if (inst === 1) installmentGroups['1x (À vista)'] += Number(l.requested_amount || 0);
+      else if (inst >= 2 && inst <= 6) installmentGroups['2x a 6x'] += Number(l.requested_amount || 0);
+      else if (inst >= 7 && inst <= 12) installmentGroups['7x a 12x'] += Number(l.requested_amount || 0);
+      else if (inst >= 13 && inst <= 18) installmentGroups['13x a 18x'] += Number(l.requested_amount || 0);
+    });
+    const installmentStats = Object.entries(installmentGroups).map(([name, value]) => ({ name, value }));
+
+    // Rankings de Consultores / Operadores
+    const consultantMap: Record<string, { name: string; count: number; volume: number; profit: number }> = {};
+    loans.forEach(l => {
+      const name = l.profiles?.full_name || l.consultant_name || 'Operação Direta / Admin';
+      const fin = calculateLoanFinancials(l);
+
+      if (!consultantMap[name]) {
+        consultantMap[name] = { name, count: 0, volume: 0, profit: 0 };
+      }
+      consultantMap[name].count += 1;
+      consultantMap[name].volume += fin.netAmount;
+      consultantMap[name].profit += fin.companyNetProfit;
+    });
+    const consultantStats = Object.values(consultantMap).sort((a, b) => b.profit - a.profit).slice(0, 5);
+
+    // Evolução Operacional (Faturamento Bruto vs Lucro CM CRED)
+    const dailyMap: Record<string, { sortKey: string; date: string; volume: number; lucro: number }> = {};
+    loans.forEach(l => {
+      const dt = new Date(l.created_at);
+      const sortKey = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+      const date = dt.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+      const fin = calculateLoanFinancials(l);
+
+      if (!dailyMap[sortKey]) {
+        dailyMap[sortKey] = { sortKey, date, volume: 0, lucro: 0 };
+      }
+      dailyMap[sortKey].volume += fin.netAmount;
+      dailyMap[sortKey].lucro += fin.companyNetProfit;
+    });
+    const evolutionStats = Object.values(dailyMap)
+      .sort((a, b) => a.sortKey.localeCompare(b.sortKey))
+      .slice(-15)
+      .map(({ date, volume, lucro }) => ({ date, volume: Number(volume.toFixed(2)), lucro: Number(lucro.toFixed(2)) }));
+
+    // Evolução dos Últimos 12 Meses (sempre baseada na série completa para manter a visão anual)
+    const monthNames = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+    const now = new Date();
+    const last12Months: Array<{ key: string; month: string; volume: number; faturamento: number; lucro: number; count: number }> = [];
+
+    for (let i = 11; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const label = `${monthNames[d.getMonth()]}/${String(d.getFullYear()).slice(-2)}`;
+      last12Months.push({ key, month: label, volume: 0, faturamento: 0, lucro: 0, count: 0 });
+    }
+
+    allLoans.forEach(l => {
+      const d = new Date(l.created_at);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const target = last12Months.find(m => m.key === key);
+      if (target) {
+        const fin = calculateLoanFinancials(l);
+        target.volume = Number((target.volume + fin.netAmount).toFixed(2));
+        target.faturamento = Number((target.faturamento + fin.grossAmount).toFixed(2));
+        target.lucro = Number((target.lucro + fin.companyNetProfit).toFixed(2));
+        target.count += 1;
+      }
+    });
+
+    // Métricas pessoais do consultor logado
+    let myCommission = 0;
+    const currentUserName = (currentUser?.nome || currentUser?.full_name || '').trim().toLowerCase();
+    loans.forEach(l => {
+      const isMine = (currentUser?.id && l.consultant_id === currentUser.id) ||
+                     (currentUserName && l.profiles?.full_name && l.profiles.full_name.trim().toLowerCase() === currentUserName) ||
+                     (currentUserName && l.consultant_name && l.consultant_name.trim().toLowerCase() === currentUserName);
+      if (isMine) {
+        const fin = calculateLoanFinancials(l);
+        myCommission += fin.commissionAmount;
+      }
+    });
+
+    return {
+      totalPIX,
+      totalProfit,
+      totalGrossProfit,
+      totalApproved,
+      totalCommission: isConsultant ? Number(myCommission.toFixed(2)) : totalCommission,
+      totalMachineFees,
+      averageTicket,
+      activeOperations: loans.length,
+      availableCash,
+      pendingReceivables,
+      conversionRate,
+      averageInterestRate,
+      pendingOperationsCount,
+      bankStats: Object.entries(bankMap).map(([name, value]) => ({ name, value })),
+      machineStats: Object.entries(machineMap).map(([name, value]) => ({ name, value })),
+      installmentStats,
+      consultantStats,
+      evolutionStats,
+      monthlyStats: last12Months
+    };
+  }, [recentLoans, allLoans, allFinance, totalLeadsCount, periodFilter, isDateInPeriod, isAdmin, isConsultant, currentUser?.id, currentUser?.nome, currentUser?.full_name]);
 
   const fetchData = useCallback(async (isSilent = false) => {
     if (!isSilent && recentLoansRef.current.length === 0) {
@@ -184,17 +468,15 @@ const Dashboard: React.FC = () => {
 
       // PROTEÇÃO CRÍTICA: Se resposta vier vazia (null OU []) mas já temos dados em tela,
       // NÃO atualiza o state — preserva dados existentes sem zerar a interface.
-      // Isso cobre o caso de query rodando durante o refresh do JWT (retorna [] por RLS).
       const loansOk = loansRes?.data && loansRes.data.length > 0;
       const hasExistingLoans = recentLoansRef.current.length > 0;
       if (!loansOk && hasExistingLoans) {
-        return; // Mantém dados existentes — não zera a tela
+        return;
       }
 
       let loans = loansRes?.data || [];
-      let finance = financeRes?.data || [];
+      const finance = financeRes?.data || [];
 
-      // Escopo estrito para consultor
       if (!isAdmin && currentUser?.id) {
         loans = loans.filter((l: any) => l.consultant_id === currentUser.id);
       }
@@ -204,187 +486,13 @@ const Dashboard: React.FC = () => {
         clienteNome: l.leads?.name || l.customers?.name || 'Cliente Portador',
         consultant_name: l.profiles?.full_name || 'Operação Direta / Admin'
       }));
-      setRecentLoans(mappedRecent);
 
-      let totalPIX = 0;
-      let totalApproved = 0;
-      let totalProfit = 0; // Lucro Líquido Real que SOBRA para a CM CRED
-      let totalGrossProfit = 0; // Juros Brutos da Operação
-      let totalCommission = 0;
-      let totalMachineFees = 0;
-
-      loans.forEach(l => {
-        const fin = calculateLoanFinancials(l);
-        totalPIX += fin.netAmount;
-        totalApproved += fin.grossAmount;
-        totalGrossProfit += fin.operationProfit;
-        if (isAdmin || l.consultant_id === currentUser?.id) {
-          totalCommission += fin.commissionAmount;
-        }
-        totalMachineFees += fin.machineFeeAmount;
-        totalProfit += fin.companyNetProfit;
-      });
-
-      totalProfit = Number(totalProfit.toFixed(2));
-      totalGrossProfit = Number(totalGrossProfit.toFixed(2));
-      totalMachineFees = Number(totalMachineFees.toFixed(2));
-      totalCommission = Number(totalCommission.toFixed(2));
-
-      // Ticket Médio
-      const averageTicket = totalPIX / (loans.length || 1);
-
-      // Caixa disponível e contas a receber
-      let availableCash = 0;
-      let pendingReceivables = 0;
-      finance.forEach(f => {
-        const amount = Number(f.amount) || 0;
-        if (f.status === 'paid') {
-          if (f.type === 'receivable') availableCash += amount;
-          if (f.type === 'payable') availableCash -= amount;
-        }
-        if (f.status === 'pending' && f.type === 'receivable') {
-          pendingReceivables += amount;
-        }
-      });
-
-      // Mapas de adquirentes e bancos
-      const bankMap: Record<string, number> = {};
-      const machineMap: Record<string, number> = {};
-      loans.forEach(l => {
-        const bName = l.banks?.name || 'Não Informado';
-        const mName = l.machines?.name || 'Stone Smart POS';
-        bankMap[bName] = (bankMap[bName] || 0) + (Number(l.requested_amount) || 0);
-        machineMap[mName] = (machineMap[mName] || 0) + (Number(l.requested_amount) || 0);
-      });
-
-      // Taxas operacionais
-      const totalLeads = (leadsRes.count || 0) + (customersRes.count || 0);
-      const conversionRate = (loans.length / (totalLeads || 1)) * 100;
-      const averageInterestRate = loans.reduce((acc, l) => acc + (Number(l.interest_rate) || 0), 0) / (loans.length || 1);
-      const pendingOperationsCount = loans.filter(l => l.status === 'pending' || l.status === 'in analysis').length;
-
-      // Preferência de Parcelamento (Agrupado por termos do negócio)
-      const installmentGroups = {
-        '1x (À vista)': 0,
-        '2x a 6x': 0,
-        '7x a 12x': 0,
-        '13x a 18x': 0
-      };
-      loans.forEach(l => {
-        const inst = Number(l.installments) || 1;
-        if (inst === 1) installmentGroups['1x (À vista)'] += Number(l.requested_amount || 0);
-        else if (inst >= 2 && inst <= 6) installmentGroups['2x a 6x'] += Number(l.requested_amount || 0);
-        else if (inst >= 7 && inst <= 12) installmentGroups['7x a 12x'] += Number(l.requested_amount || 0);
-        else if (inst >= 13 && inst <= 18) installmentGroups['13x a 18x'] += Number(l.requested_amount || 0);
-      });
-      const installmentStats = Object.entries(installmentGroups).map(([name, value]) => ({ name, value }));
-
-      // Rankings de Consultores / Operadores
-      const consultantMap: Record<string, { name: string; count: number; volume: number; profit: number }> = {};
-      loans.forEach(l => {
-        const name = l.profiles?.full_name || 'Operação Direta / Admin';
-        const fin = calculateLoanFinancials(l);
-
-        if (!consultantMap[name]) {
-          consultantMap[name] = { name, count: 0, volume: 0, profit: 0 };
-        }
-        consultantMap[name].count += 1;
-        consultantMap[name].volume += fin.netAmount;
-        consultantMap[name].profit += fin.companyNetProfit;
-      });
-      const consultantStats = Object.values(consultantMap).sort((a, b) => b.profit - a.profit).slice(0, 5);
-
-      // Evolução Operacional (Faturamento Bruto vs Lucro CM CRED - Últimos Dias)
-      const dailyMap: Record<string, { date: string; volume: number; lucro: number }> = {};
-      loans.forEach(l => {
-        const date = new Date(l.created_at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
-        const fin = calculateLoanFinancials(l);
-
-        if (!dailyMap[date]) {
-          dailyMap[date] = { date, volume: 0, lucro: 0 };
-        }
-        dailyMap[date].volume += fin.netAmount;
-        dailyMap[date].lucro += fin.companyNetProfit;
-      });
-      const evolutionStats = Object.values(dailyMap).sort((a, b) => a.date.localeCompare(b.date)).slice(-10);
-
-      // Evolução dos Últimos 12 Meses (Histórico Anual)
-      const monthNames = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
-      const now = new Date();
-      const last12Months: Array<{ key: string; month: string; volume: number; faturamento: number; lucro: number; count: number }> = [];
-
-      for (let i = 11; i >= 0; i--) {
-        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-        const label = `${monthNames[d.getMonth()]}/${String(d.getFullYear()).slice(-2)}`;
-        last12Months.push({
-          key,
-          month: label,
-          volume: 0,
-          faturamento: 0,
-          lucro: 0,
-          count: 0
-        });
+      setAllLoans(mappedRecent);
+      if (finance.length > 0) {
+        setAllFinance(finance);
+        saveCachedData(CACHE_KEY_DASH_FINANCE, finance);
       }
-
-      loans.forEach(l => {
-        const d = new Date(l.created_at);
-        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-        const target = last12Months.find(m => m.key === key);
-        if (target) {
-          const fin = calculateLoanFinancials(l);
-          target.volume += fin.netAmount;
-          target.faturamento += fin.grossAmount;
-          target.lucro += fin.companyNetProfit;
-          target.count += 1;
-        }
-      });
-
-      // Métricas pessoais do consultor logado
-      let myPIX = 0;
-      let myApproved = 0;
-      let myCommission = 0;
-      let myOperationsCount = 0;
-
-      const currentUserName = (currentUser?.nome || currentUser?.full_name || '').trim().toLowerCase();
-
-      loans.forEach(l => {
-        const isMine = (currentUser?.id && l.consultant_id === currentUser.id) ||
-                       (currentUserName && l.profiles?.full_name && l.profiles.full_name.trim().toLowerCase() === currentUserName) ||
-                       (currentUserName && l.consultant_name && l.consultant_name.trim().toLowerCase() === currentUserName);
-        if (isMine) {
-          const fin = calculateLoanFinancials(l);
-          myPIX += fin.netAmount;
-          myApproved += fin.grossAmount;
-          myCommission += fin.commissionAmount;
-          myOperationsCount++;
-        }
-      });
-      const myAverageTicket = myOperationsCount > 0 ? (myPIX / myOperationsCount) : 0;
-
-      const computedStats = {
-        totalPIX,
-        totalProfit,
-        totalGrossProfit,
-        totalApproved,
-        totalCommission: isConsultant ? myCommission : totalCommission,
-        totalMachineFees,
-        averageTicket,
-        activeOperations: loans.length,
-        availableCash,
-        pendingReceivables,
-        conversionRate,
-        averageInterestRate,
-        pendingOperationsCount,
-        bankStats: Object.entries(bankMap).map(([name, value]) => ({ name, value })),
-        machineStats: Object.entries(machineMap).map(([name, value]) => ({ name, value })),
-        installmentStats,
-        consultantStats,
-        evolutionStats,
-        monthlyStats: last12Months
-      };
-      setStats(computedStats);
-      saveCachedData(CACHE_KEY_DASH_STATS, computedStats);
+      setTotalLeadsCount((leadsRes.count || 0) + (customersRes.count || 0));
       saveCachedData(CACHE_KEY_DASH_LOANS, mappedRecent);
     } catch (error) {
       console.error('Erro ao processar dados estratégicos:', error);
@@ -392,7 +500,7 @@ const Dashboard: React.FC = () => {
       clearTimeout(safetyTimer);
       setLoading(false);
     }
-  }, [isAdmin, currentUser?.id, currentUser?.nome, currentUser?.full_name]);
+  }, [isAdmin, currentUser?.id]);
 
   useEffect(() => {
     fetchData();
@@ -408,7 +516,7 @@ const Dashboard: React.FC = () => {
   const COLORS = ['#d97706', '#2563eb', '#f59e0b', '#7c3aed', '#ec4899', '#06b6d4'];
   const GRADIENT_COLORS = ['#d97706', '#f59e0b', '#b45309', '#8b5cf6'];
 
-  if (loading && recentLoans.length === 0) {
+  if (loading && allLoans.length === 0) {
     return (
       <div style={{
         padding: '5rem 2rem',
@@ -442,67 +550,207 @@ const Dashboard: React.FC = () => {
   return (
     <div style={{ padding: '2rem', display: 'flex', flexDirection: 'column', gap: '2rem' }}>
       
-      {/* Strategic Dashboard Header */}
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '1.25rem' }}>
-        <div>
-          <h1 style={{ margin: 0, color: '#0f172a', fontSize: '2rem', fontWeight: 900, letterSpacing: '-0.75px' }}>
-            Painel Estratégico Real-Time
-          </h1>
-          <p style={{ color: '#64748b', fontSize: '0.9rem', marginTop: '0.35rem', fontWeight: 600 }}>
-            Auditoria estratégica do fluxo de troca de limite de cartão por dinheiro.
-          </p>
+      {/* Strategic Dashboard Executive Hero Header + Dock de Período e Abas */}
+      <header style={{
+        position: 'relative',
+        overflow: 'hidden',
+        background: 'linear-gradient(135deg, #0a0b0e 0%, #141926 58%, #1e1910 100%)',
+        border: '1px solid rgba(245, 158, 11, 0.28)',
+        borderRadius: '26px',
+        padding: '1.75rem 2rem',
+        boxShadow: '0 20px 40px -15px rgba(10, 11, 14, 0.35)',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '1.35rem'
+      }}>
+        {/* Subtle Gold Ambient Glow */}
+        <div style={{
+          position: 'absolute',
+          top: '-60px',
+          right: '-40px',
+          width: '280px',
+          height: '280px',
+          borderRadius: '50%',
+          background: 'radial-gradient(circle, rgba(245, 158, 11, 0.22) 0%, transparent 70%)',
+          pointerEvents: 'none'
+        }} />
+
+        {/* Top Row: Title + Live Status */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem', position: 'relative', zIndex: 1 }}>
+          <div>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.55rem', flexWrap: 'wrap' }}>
+              <span style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                padding: '4px 11px',
+                borderRadius: '999px',
+                background: 'rgba(245, 158, 11, 0.14)',
+                border: '1px solid rgba(245, 158, 11, 0.35)',
+                color: '#fbbf24',
+                fontSize: '0.68rem',
+                fontWeight: 900,
+                letterSpacing: '0.8px',
+                textTransform: 'uppercase'
+              }}>
+                <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#f59e0b', boxShadow: '0 0 8px #f59e0b' }} />
+                Central de Inteligência CM CRED
+              </span>
+              <span style={{
+                padding: '4px 11px',
+                borderRadius: '999px',
+                background: 'rgba(255, 255, 255, 0.07)',
+                border: '1px solid rgba(255, 255, 255, 0.12)',
+                color: '#e2e8f0',
+                fontSize: '0.72rem',
+                fontWeight: 700
+              }}>
+                {PERIOD_LABELS[periodFilter]} • <strong style={{ color: '#facc15' }}>{recentLoans.length}</strong> {recentLoans.length === 1 ? 'operação' : 'operações'}
+              </span>
+            </div>
+
+            <h1 style={{ margin: 0, color: '#ffffff', fontSize: '1.95rem', fontWeight: 900, letterSpacing: '-0.7px', lineHeight: 1.15 }}>
+              Painel Estratégico <span style={{ background: 'linear-gradient(135deg, #fde047 0%, #f59e0b 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>Real-Time</span>
+            </h1>
+            <p style={{ color: '#94a3b8', fontSize: '0.88rem', marginTop: '0.35rem', marginBottom: 0, fontWeight: 500 }}>
+              Auditoria estratégica do fluxo de troca de limite de cartão por dinheiro em tempo real.
+            </p>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <RealtimeStatusBadge status={syncStatus} lastSyncTime={lastSyncTime} onRefresh={forceSync} />
+          </div>
         </div>
-        <RealtimeStatusBadge status={syncStatus} lastSyncTime={lastSyncTime} onRefresh={forceSync} />
+
+        {/* Bottom Dock: Filtro de Período + Abas de Visão */}
+        <div style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '1rem',
+          paddingTop: '1.1rem',
+          borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+          position: 'relative',
+          zIndex: 1
+        }}>
+          {/* Filtro de Período: Dia, Semana, Mês, Ano e Todo o Período */}
+          <div style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.3rem',
+            background: 'rgba(255, 255, 255, 0.05)',
+            border: '1px solid rgba(255, 255, 255, 0.1)',
+            padding: '0.35rem',
+            borderRadius: '14px',
+            flexWrap: 'wrap',
+            backdropFilter: 'blur(8px)'
+          }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0 0.6rem', color: '#cbd5e1', fontSize: '0.74rem', fontWeight: 800 }}>
+              <Calendar size={14} color="#f59e0b" /> Período
+            </span>
+            {([
+              { id: 'day', label: 'Dia' },
+              { id: 'week', label: 'Semana' },
+              { id: 'month', label: 'Mês' },
+              { id: 'year', label: 'Ano' },
+              { id: 'all', label: 'Todo o Período' },
+            ] as Array<{ id: DashboardPeriod; label: string }>).map(opt => {
+              const active = periodFilter === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setPeriodFilter(opt.id)}
+                  style={{
+                    padding: '0.48rem 0.95rem',
+                    borderRadius: '10px',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontWeight: 800,
+                    fontSize: '0.78rem',
+                    transition: 'all 0.2s ease',
+                    background: active ? 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)' : 'transparent',
+                    color: active ? '#0a0b0e' : '#cbd5e1',
+                    boxShadow: active ? '0 4px 14px rgba(245, 158, 11, 0.4)' : 'none',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Abas Integradas para Perfil Consultor */}
+          {isConsultant && (
+            <div style={{
+              display: 'inline-flex',
+              gap: '0.35rem',
+              background: 'rgba(255, 255, 255, 0.05)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              padding: '0.35rem',
+              borderRadius: '14px',
+              flexWrap: 'wrap'
+            }}>
+              <button
+                type="button"
+                onClick={() => setActiveTab('vendas')}
+                style={{
+                  background: activeTab === 'vendas' ? '#ffffff' : 'transparent',
+                  color: activeTab === 'vendas' ? '#0f172a' : '#cbd5e1',
+                  border: 'none',
+                  padding: '0.5rem 1.05rem',
+                  borderRadius: '10px',
+                  fontWeight: 800,
+                  fontSize: '0.8rem',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                  transition: 'all 0.2s ease',
+                  boxShadow: activeTab === 'vendas' ? '0 4px 12px rgba(0, 0, 0, 0.25)' : 'none'
+                }}
+              >
+                <CreditCard size={15} color={activeTab === 'vendas' ? '#d97706' : '#94a3b8'} /> Vendas & Produção
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('operacoes')}
+                style={{
+                  background: activeTab === 'operacoes' ? '#ffffff' : 'transparent',
+                  color: activeTab === 'operacoes' ? '#0f172a' : '#cbd5e1',
+                  border: 'none',
+                  padding: '0.5rem 1.05rem',
+                  borderRadius: '10px',
+                  fontWeight: 800,
+                  fontSize: '0.8rem',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                  transition: 'all 0.2s ease',
+                  boxShadow: activeTab === 'operacoes' ? '0 4px 12px rgba(0, 0, 0, 0.25)' : 'none'
+                }}
+              >
+                <Layers size={15} color={activeTab === 'operacoes' ? '#d97706' : '#94a3b8'} />
+                Minhas Operações
+                <span style={{
+                  background: activeTab === 'operacoes' ? '#fffbeb' : 'rgba(245, 158, 11, 0.2)',
+                  color: activeTab === 'operacoes' ? '#b45309' : '#fbbf24',
+                  fontSize: '0.7rem',
+                  fontWeight: 900,
+                  padding: '2px 7px',
+                  borderRadius: '999px'
+                }}>
+                  {myOperations.length}
+                </span>
+              </button>
+            </div>
+          )}
+        </div>
       </header>
-
-      {/* Abas Personalizadas para Perfil Consultor */}
-      {isConsultant && (
-        <div style={{ display: 'flex', gap: '0.75rem', borderBottom: '2px solid #e2e8f0', paddingBottom: '0.75rem' }}>
-          <button
-            type="button"
-            onClick={() => setActiveTab('vendas')}
-            style={{
-              background: activeTab === 'vendas' ? '#d97706' : '#f8fafc',
-              color: activeTab === 'vendas' ? '#ffffff' : '#64748b',
-              border: '1px solid',
-              borderColor: activeTab === 'vendas' ? '#d97706' : '#cbd5e1',
-              padding: '0.75rem 1.4rem',
-              borderRadius: '12px',
-              fontWeight: 800,
-              fontSize: '0.9rem',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              boxShadow: activeTab === 'vendas' ? '0 4px 12px rgba(217,119,6,0.25)' : 'none'
-            }}
-          >
-            <CreditCard size={18} /> Aba Vendas & Produção
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('operacoes')}
-            style={{
-              background: activeTab === 'operacoes' ? '#0f172a' : '#f8fafc',
-              color: activeTab === 'operacoes' ? '#ffffff' : '#64748b',
-              border: '1px solid',
-              borderColor: activeTab === 'operacoes' ? '#0f172a' : '#cbd5e1',
-              padding: '0.75rem 1.4rem',
-              borderRadius: '12px',
-              fontWeight: 800,
-              fontSize: '0.9rem',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              boxShadow: activeTab === 'operacoes' ? '0 4px 12px rgba(15,23,42,0.25)' : 'none'
-            }}
-          >
-            <Layers size={18} /> Minhas Operações Realizadas ({myOperations.length})
-          </button>
-        </div>
-      )}
 
       {/* Primary Financial KPIs (Aba Vendas para Consultor ou Visão Completa para Admin) */}
       {(isAdmin || activeTab === 'vendas') && (
@@ -895,21 +1143,26 @@ const Dashboard: React.FC = () => {
           </div>
         </div>
 
-        {/* Conciliation Feed */}
-        <div style={{ background: '#ffffff', border: '1px solid #f1f5f9', borderRadius: '24px', padding: '1.75rem', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.02)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '1.5rem' }}>
-            <Activity size={18} color="#d97706" />
-            <h3 style={{ margin: 0, color: '#0f172a', fontSize: '1rem', fontWeight: 800 }}>Feed de Operações em Tempo Real</h3>
+        {/* Conciliation Feed com Rolagem Vertical Interna */}
+        <div style={{ background: '#ffffff', border: '1px solid #f1f5f9', borderRadius: '24px', padding: '1.75rem', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.02)', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.6rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+              <Activity size={18} color="#d97706" />
+              <h3 style={{ margin: 0, color: '#0f172a', fontSize: '1rem', fontWeight: 800 }}>Feed de Operações em Tempo Real</h3>
+            </div>
+            <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#b45309', background: '#fffbeb', border: '1px solid #fde68a', padding: '4px 10px', borderRadius: '999px' }}>
+              {recentLoans.length} {recentLoans.length === 1 ? 'operação' : 'operações'} • {PERIOD_LABELS[periodFilter]}
+            </span>
           </div>
-          <div style={{ overflowX: 'auto' }}>
+          <div className="dashboard-feed-scroll" style={{ overflowX: 'auto', overflowY: 'auto', maxHeight: '440px', paddingRight: '4px' }}>
             <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: '0 0.5rem' }}>
-              <thead>
+              <thead style={{ position: 'sticky', top: 0, background: '#ffffff', zIndex: 2 }}>
                 <tr style={{ textAlign: 'left' }}>
                   {(isAdmin 
                     ? ['Portador / Cliente', 'Operador', 'Maquininha', 'Prazo', 'Bruto Cartão', 'Repasse (PIX)', 'Lucro Líquido', 'Status']
                     : ['Portador / Cliente', 'Operador', 'Maquininha', 'Prazo', 'Bruto Cartão', 'Repasse (PIX)', 'Status']
                   ).map(h => (
-                    <th key={h} style={{ padding: '0.5rem 1rem', color: '#94a3b8', fontSize: '0.65rem', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 800 }}>{h}</th>
+                    <th key={h} style={{ padding: '0.65rem 1rem', color: '#94a3b8', fontSize: '0.65rem', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 800, background: '#ffffff', borderBottom: '1px solid #f1f5f9' }}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -994,7 +1247,7 @@ const Dashboard: React.FC = () => {
             </span>
           </div>
 
-          <div style={{ overflowX: 'auto' }}>
+          <div style={{ overflowX: 'auto', overflowY: 'auto', maxHeight: '500px' }}>
             <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0 }}>
               <thead>
                 <tr style={{ background: '#f8fafc', textAlign: 'left' }}>

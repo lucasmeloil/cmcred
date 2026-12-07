@@ -198,6 +198,12 @@ export interface FinanceEntry {
   type: 'payable' | 'receivable';
   status: 'pending' | 'paid' | 'overdue';
   category: string;
+  scope?: 'operational' | 'internal';
+  cost_type?: 'fixed' | 'variable' | null;
+  payment_method?: string | null;
+  paid_at?: string | null;
+  is_recurring?: boolean;
+  notes?: string | null;
   bank_id?: number;
   machine_id?: number;
   created_at?: string;
