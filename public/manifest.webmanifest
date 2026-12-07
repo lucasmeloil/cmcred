@@ -34,15 +34,9 @@
   ],
   "shortcuts": [
     {
-      "name": "Simular Empréstimo",
-      "short_name": "Simular",
-      "url": "/#simulador",
-      "icons": [{ "src": "/icons/icon-192.png?v=2", "sizes": "192x192" }]
-    },
-    {
-      "name": "Contato",
-      "short_name": "Contato",
-      "url": "/#contato",
+      "name": "Acessar Site CM Cred",
+      "short_name": "Início",
+      "url": "/#site",
       "icons": [{ "src": "/icons/icon-192.png?v=2", "sizes": "192x192" }]
     }
   ]

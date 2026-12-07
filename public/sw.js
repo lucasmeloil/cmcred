@@ -4,10 +4,10 @@
  * - Nunca faz cache de dados sensíveis de API/Supabase (preserva integridade e segurança)
  */
 
-const CACHE_NAME = 'cmcred-app-shell-v3';
+const CACHE_NAME = 'cmcred-app-shell-v4';
 const STATIC_ASSETS = [
-  '/manifest.webmanifest?v=3',
-  '/manifest-admin.webmanifest?v=3',
+  '/manifest.webmanifest?v=4',
+  '/manifest-admin.webmanifest?v=4',
   '/cmcred-logo.png',
   '/icons/icon-192.png?v=2',
   '/icons/icon-512.png?v=2',

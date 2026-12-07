@@ -1,6 +1,31 @@
+import fs from 'fs';
 import path from 'path';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+
+// Gera dist/admin/index.html e dist/consultor/index.html com manifest-admin.webmanifest estático no <head>
+// Garante que Safari iOS e Chrome Android leiam start_url="/admin" antes mesmo do JS rodar
+function adminPwaEntryPlugin() {
+  return {
+    name: 'cmcred-admin-pwa-entry',
+    closeBundle() {
+      const distDir = path.resolve(__dirname, 'dist');
+      const baseHtmlPath = path.join(distDir, 'index.html');
+      if (!fs.existsSync(baseHtmlPath)) return;
+
+      const baseHtml = fs.readFileSync(baseHtmlPath, 'utf-8');
+      const adminHtml = baseHtml
+        .replace('/manifest.webmanifest?v=4', '/manifest-admin.webmanifest?v=4')
+        .replace('content="CM Cred"', 'content="CM Cred Admin"');
+
+      for (const routeDir of ['admin', 'consultor']) {
+        const targetDir = path.join(distDir, routeDir);
+        fs.mkdirSync(targetDir, { recursive: true });
+        fs.writeFileSync(path.join(targetDir, 'index.html'), adminHtml, 'utf-8');
+      }
+    }
+  };
+}
 
 export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, '.', '');
@@ -11,7 +36,7 @@ export default defineConfig(({ mode }) => {
         // Allow /admin route to work in dev
         historyApiFallback: true,
       },
-      plugins: [react()],
+      plugins: [react(), adminPwaEntryPlugin()],
       define: {
         'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY),
         'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),

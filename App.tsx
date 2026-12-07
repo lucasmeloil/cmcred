@@ -73,11 +73,18 @@ const App: React.FC = () => {
     adminSections.some(sec => currentPath.includes(sec));
 
   // Mantém o manifest PWA sincronizado com a rota atual (/ -> site principal | /admin -> painel admin)
+  // Remove e recria o nó <link rel="manifest"> para forçar Safari iOS e Chrome a re-lerem o start_url correto
   React.useEffect(() => {
     try {
-      const link = document.getElementById('app-manifest');
-      if (link) {
-        link.setAttribute('href', isPanel ? '/manifest-admin.webmanifest?v=3' : '/manifest.webmanifest?v=3');
+      const targetHref = isPanel ? '/manifest-admin.webmanifest?v=4' : '/manifest.webmanifest?v=4';
+      const existing = document.getElementById('app-manifest');
+      if (!existing || existing.getAttribute('href') !== targetHref) {
+        if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+        const newLink = document.createElement('link');
+        newLink.id = 'app-manifest';
+        newLink.rel = 'manifest';
+        newLink.href = targetHref;
+        document.head.appendChild(newLink);
       }
       const appleTitle = document.getElementById('apple-app-title');
       if (appleTitle) {

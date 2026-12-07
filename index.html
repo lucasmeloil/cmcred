@@ -7,8 +7,8 @@
     <meta name="description" content="CM CRED Soluções Financeiras. Dinheiro na hora via Cartão de Crédito, FGTS e Consignado com as menores taxas do mercado. WhatsApp: (79) 99862-7907" />
     <link rel="icon" type="image/png" href="/icons/icon-192.png?v=2" />
 
-    <!-- PWA / App Instalável Android & iOS (Manifest dinâmico: / para clientes e /admin para painel) -->
-    <link id="app-manifest" rel="manifest" href="/manifest.webmanifest?v=3" />
+    <!-- PWA / App Instalável Android & iOS (Manifest dedicado: / para clientes e /admin para painel) -->
+    <link id="app-manifest" rel="manifest" href="/manifest.webmanifest?v=4" />
     <meta name="theme-color" content="#050608" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -26,11 +26,19 @@
           path.indexOf('/login') === 0 ||
           path.indexOf('/acesso') === 0 ||
           hash.indexOf('#admin') !== -1;
-        if (isAdminRoute) {
-          var link = document.getElementById('app-manifest');
-          if (link) link.setAttribute('href', '/manifest-admin.webmanifest?v=3');
-          var appleTitle = document.getElementById('apple-app-title');
-          if (appleTitle) appleTitle.setAttribute('content', 'CM Cred Admin');
+        var targetHref = isAdminRoute ? '/manifest-admin.webmanifest?v=4' : '/manifest.webmanifest?v=4';
+        var existing = document.getElementById('app-manifest');
+        if (!existing || existing.getAttribute('href') !== targetHref) {
+          if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+          var newLink = document.createElement('link');
+          newLink.id = 'app-manifest';
+          newLink.rel = 'manifest';
+          newLink.href = targetHref;
+          document.head.appendChild(newLink);
+        }
+        var appleTitle = document.getElementById('apple-app-title');
+        if (appleTitle) {
+          appleTitle.setAttribute('content', isAdminRoute ? 'CM Cred Admin' : 'CM Cred');
         }
       })();
     </script>
