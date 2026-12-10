@@ -42,7 +42,8 @@ import {
   fetchCustomTablesFromDatabase,
   getMemoryCustomTables,
   type NovaTabelaTaxasResultado,
-  getFlagRateKey
+  getFlagRateKey,
+  DEBIT_RATE_KEY
 } from '../lib/rates';
 import { useRealtimeSync } from '../lib/useRealtimeSync';
 import { RealtimeStatusBadge } from './RealtimeStatusBadge';
@@ -111,6 +112,7 @@ const CreateLoan: React.FC = () => {
       channel: 'Presencial (Máquina Balcão)' as string,
       requested_amount: 1800,
       installments: 8, // Quantidade de vezes (1 a 18x)
+      is_debit: false, // true quando modalidade for 1x Débito
       interest_rate: 11.75,
       consultant_id: '' as string | null,
       observations: ''
@@ -243,7 +245,8 @@ const CreateLoan: React.FC = () => {
 
     const handleRatesUpdate = () => {
       setFlags(getCustomCardFlags());
-      const updatedRate = getRateForFlagAndInstallment(formData.card_flag_id, formData.installments, rateTableType, customTables);
+      const activeKey = formData.is_debit ? DEBIT_RATE_KEY : formData.installments;
+      const updatedRate = getRateForFlagAndInstallment(formData.card_flag_id, activeKey, rateTableType, customTables);
       setFormData(prev => ({ ...prev, interest_rate: updatedRate }));
     };
     window.addEventListener('cmcred_rates_updated', handleRatesUpdate);
@@ -266,11 +269,15 @@ const CreateLoan: React.FC = () => {
     heartbeatIntervalMs: 45000,
   });
 
-  // Atualizar a taxa padrão automaticamente ao trocar de tabela, bandeira ou quantidade de vezes
+  const isDebitMode = Boolean(formData.is_debit);
+  const activeInstallmentKey = isDebitMode ? DEBIT_RATE_KEY : formData.installments;
+  const installmentDisplayLabel = isDebitMode ? '1x Débito' : `${formData.installments}x`;
+
+  // Atualizar a taxa padrão automaticamente ao trocar de tabela, bandeira, modalidade (1x Débito) ou parcelas
   useEffect(() => {
-    const defaultRate = getRateForFlagAndInstallment(formData.card_flag_id, formData.installments, rateTableType, customTables);
+    const defaultRate = getRateForFlagAndInstallment(formData.card_flag_id, activeInstallmentKey, rateTableType, customTables);
     setFormData(prev => ({ ...prev, interest_rate: defaultRate }));
-  }, [formData.card_flag_id, formData.installments, rateTableType, customTables]);
+  }, [formData.card_flag_id, activeInstallmentKey, rateTableType, customTables]);
 
   // Lista unificada de todas as tabelas (Oficiais + Personalizadas do Banco)
   const allTableOptions = useMemo(() => {
@@ -357,20 +364,21 @@ const CreateLoan: React.FC = () => {
     return n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   };
 
-  // CÁLCULO 100% BASEADO NA FÓRMULA OFICIAL DO HTML
+  // CÁLCULO 100% BASEADO NA FÓRMULA OFICIAL DO HTML (suporta 1x Débito e 1x..18x Crédito)
   const simResult = useMemo(() => {
     return calculateLoanSimulation({
       valorDesejado: formData.requested_amount,
-      parcelas: formData.installments,
+      parcelas: isDebitMode ? 1 : formData.installments,
       tipoCalculo: calculationMode,
       bandeiraCartao: formData.card_flag_id,
       tableType: rateTableType,
       customTaxa: formData.interest_rate,
-      customTablesList: customTables
+      customTablesList: customTables,
+      isDebit: isDebitMode
     });
-  }, [formData.requested_amount, formData.installments, calculationMode, formData.card_flag_id, rateTableType, formData.interest_rate, customTables]);
+  }, [formData.requested_amount, formData.installments, isDebitMode, calculationMode, formData.card_flag_id, rateTableType, formData.interest_rate, customTables]);
 
-  const currentInstallments = Number(formData.installments) || 1;
+  const currentInstallments = isDebitMode ? 1 : (Number(formData.installments) || 1);
   const safeGrossAmount = simResult.valorTotal; // Total passado no cartão
   const pixToClient = simResult.valorSolicitado; // Valor liberado no PIX do cliente
   const installmentValue = simResult.valorParcela; // Valor de cada parcela mensal
@@ -384,9 +392,10 @@ const CreateLoan: React.FC = () => {
       cardFlag: formData.card_flag_id,
       installments: currentInstallments,
       explicitRate: customMachineFeeRate !== null ? customMachineFeeRate : undefined,
-      grossAmount: safeGrossAmount
+      grossAmount: safeGrossAmount,
+      isDebit: isDebitMode
     });
-  }, [selectedMach, formData.card_flag_id, currentInstallments, customMachineFeeRate, safeGrossAmount]);
+  }, [selectedMach, formData.card_flag_id, currentInstallments, customMachineFeeRate, safeGrossAmount, isDebitMode]);
 
   const machFeePercent = machRetentionInfo.rate;
   const machineFeeAmount = machRetentionInfo.amount;
@@ -408,7 +417,8 @@ const CreateLoan: React.FC = () => {
       valorTotal: safeGrossAmount,
       parcelas: currentInstallments,
       valorParcela: installmentValue,
-      bandeira: selectedFlagObj.name
+      bandeira: selectedFlagObj.name,
+      isDebit: isDebitMode
     });
 
     let clientPhone = '';
@@ -461,6 +471,8 @@ const CreateLoan: React.FC = () => {
         ? `[Lançado por: ${currentUser?.nome || 'Evelin'} | Responsável: ${selectedConsultant?.full_name || 'Consultor Externo'}] `
         : '';
 
+      const modalityTag = isDebitMode ? 'Modalidade: 1x Débito | ' : '';
+
       const insertLoan = {
         lead_id: selectionType === 'lead' ? formData.lead_id : null,
         customer_id: selectionType === 'customer' ? formData.customer_id : null,
@@ -468,14 +480,14 @@ const CreateLoan: React.FC = () => {
         requested_amount: pixToClient, // Valor líquido do PIX repassado ao cliente
         approved_amount: safeGrossAmount, // Valor bruto passado no cartão
         gross_amount: safeGrossAmount,
-        installments: formData.installments,
+        installments: currentInstallments,
         interest_rate: formData.interest_rate,
         machine_id: formData.machine_id ? Number(formData.machine_id) || null : null,
         consultant_id: formData.consultant_id || (isConsultant ? currentUser?.id : null),
         machine_fee_percentage: machFeePercent,
         machine_fee_amount: machineFeeAmount,
         net_bank_amount: machineNetBank,
-        observations: `${launcherNote}${formData.observations ? formData.observations + ' | ' : ''}Maquininha: ${machineLabel} (Retenção ${machFeePercent.toFixed(2)}% = R$ ${machineFeeAmount.toFixed(2)}) | Prazo: D+${liquidationDays} | Bandeira: ${formData.card_flag_id} | Canal: ${formData.channel} | PIX: ${formData.pix_key || 'Não informado'} | Final Cartão: ${formData.card_last_digits || 'N/A'}`,
+        observations: `${launcherNote}${modalityTag}${formData.observations ? formData.observations + ' | ' : ''}Maquininha: ${machineLabel} (Retenção ${machFeePercent.toFixed(2)}% = R$ ${machineFeeAmount.toFixed(2)}) | Prazo: D+${liquidationDays} | Bandeira: ${formData.card_flag_id} | Canal: ${formData.channel} | PIX: ${formData.pix_key || 'Não informado'} | Final Cartão: ${formData.card_last_digits || 'N/A'}`,
         profit: operationProfit,
         consultant_commission_amount: consultantCommission,
         company_net_profit: companyNetProfit,
@@ -535,13 +547,13 @@ const CreateLoan: React.FC = () => {
         },
         {
           loan_id: createdLoanId,
-          description: `Entrada Operação Cartão (${formData.installments}x) [${machineLabel}]: ${personName}`,
+          description: `Entrada Operação Cartão (${installmentDisplayLabel}) [${machineLabel}]: ${personName}`,
           amount: machineNetBank,
           gross_amount: safeGrossAmount,
           due_date: settlementDueDate,
           type: 'receivable',
           status: isSettledImmediate ? 'paid' : 'pending',
-          category: 'Venda Cartão de Crédito',
+          category: isDebitMode ? 'Venda Cartão de Débito' : 'Venda Cartão de Crédito',
           machine_id: formData.machine_id ? Number(formData.machine_id) || null : null
         }
       ];
@@ -580,8 +592,8 @@ const CreateLoan: React.FC = () => {
       }
       if (finError) console.warn('Aviso financeiro:', finError.message);
 
-      await logAudit('operação', `Empréstimo de R$ ${formatCurrency(safeGrossAmount)} em ${formData.installments}x (${machineLabel}) registrado para ${personName}`);
-      addNotification(`Operação de ${formData.installments}x (${machineLabel}) finalizada para ${personName} com sucesso!`, 'sucesso');
+      await logAudit('operação', `Empréstimo de R$ ${formatCurrency(safeGrossAmount)} em ${installmentDisplayLabel} (${machineLabel}) registrado para ${personName}`);
+      addNotification(`Operação de ${installmentDisplayLabel} (${machineLabel}) finalizada para ${personName} com sucesso!`, 'sucesso');
 
       // Notificação instantânea (sub-100ms) para todos os Administradores conectados simultaneamente
       liveSyncBus.broadcast('LOAN_CREATED', {
@@ -589,7 +601,8 @@ const CreateLoan: React.FC = () => {
         clientName: personName,
         grossAmount: safeGrossAmount,
         netAmount: pixToClient,
-        installments: formData.installments,
+        installments: currentInstallments,
+        isDebit: isDebitMode,
         machine: machineLabel
       }, {
         id: currentUser?.id,
@@ -601,7 +614,7 @@ const CreateLoan: React.FC = () => {
       sendBackgroundPushAlert({
         eventType: 'new_loan',
         title: 'CM CRED • Nova Operação Registrada',
-        body: `${personName} • PIX R$ ${formatCurrency(pixToClient)} (${formData.installments}x ${machineLabel}) • Por ${currentUser?.nome || 'Equipe'}`,
+        body: `${personName} • PIX R$ ${formatCurrency(pixToClient)} (${installmentDisplayLabel} ${machineLabel}) • Por ${currentUser?.nome || 'Equipe'}`,
         url: '/admin#solicitacoes',
         targetRoles: ['admin', 'manager'],
         tag: `loan-${createdLoanId || Date.now()}`,
@@ -794,19 +807,21 @@ const CreateLoan: React.FC = () => {
           </button>
         </div>
 
-        {/* Grid Principal de Campos */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.75rem', marginBottom: '2rem' }}>
+        {/* Área Organizada de Dados da Operação */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', marginBottom: '1.75rem' }}>
 
-          {/* Identificação do Cliente */}
-          <div style={{ gridColumn: '1 / -1' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-              <label style={{ ...labelStyle, margin: 0 }}><Users size={15} color="#d97706" /> Identificação do Portador / Cliente</label>
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
+          {/* BLOCO 1: Dados do Cliente e Responsável */}
+          <div style={{ background: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '18px', padding: '1.25rem 1.35rem', display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', paddingBottom: '0.65rem', borderBottom: '1px solid #e2e8f0' }}>
+              <span style={{ fontSize: '0.78rem', fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.6px', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <Users size={15} color="#d97706" /> 1. Cliente & Responsável
+              </span>
+              <div style={{ display: 'flex', gap: '0.4rem' }}>
                 <button
                   type="button"
                   onClick={() => setSelectionType('customer')}
                   style={{
-                    padding: '0.25rem 0.6rem',
+                    padding: '0.3rem 0.75rem',
                     borderRadius: '8px',
                     border: 'none',
                     background: selectionType === 'customer' ? '#d97706' : '#e2e8f0',
@@ -822,7 +837,7 @@ const CreateLoan: React.FC = () => {
                   type="button"
                   onClick={() => setSelectionType('lead')}
                   style={{
-                    padding: '0.25rem 0.6rem',
+                    padding: '0.3rem 0.75rem',
                     borderRadius: '8px',
                     border: 'none',
                     background: selectionType === 'lead' ? '#d97706' : '#e2e8f0',
@@ -837,116 +852,115 @@ const CreateLoan: React.FC = () => {
               </div>
             </div>
 
-            {selectionType === 'customer' ? (
-              <select
-                style={{ ...inputStyle, height: '50px' }}
-                value={formData.customer_id}
-                onChange={e => handleSelectCustomer(e.target.value)}
-                required
-              >
-                <option value="">Selecione o cliente na lista...</option>
-                {customers.map(c => (
-                  <option key={c.id} value={c.id.toString()}>
-                    {c.name} — CPF: {c.cpf || 'Não cadastrado'}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <select
-                style={{ ...inputStyle, height: '50px' }}
-                value={formData.lead_id}
-                onChange={e => handleSelectLead(e.target.value)}
-                required
-              >
-                <option value="">Selecione o lead na lista...</option>
-                {leads.map(l => (
-                  <option key={l.id} value={l.id.toString()}>
-                    {l.name} — {l.phone || l.cpf || 'Lead'}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
+            {/* Identificação do Cliente (largura total) */}
+            <div>
+              <label style={labelStyle}><Users size={15} color="#d97706" /> Identificação do Portador / Cliente</label>
+              {selectionType === 'customer' ? (
+                <select
+                  style={{ ...inputStyle, height: '50px' }}
+                  value={formData.customer_id}
+                  onChange={e => handleSelectCustomer(e.target.value)}
+                  required
+                >
+                  <option value="">Selecione o cliente na lista...</option>
+                  {customers.map(c => (
+                    <option key={c.id} value={c.id.toString()}>
+                      {c.name} — CPF: {c.cpf || 'Não cadastrado'}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <select
+                  style={{ ...inputStyle, height: '50px' }}
+                  value={formData.lead_id}
+                  onChange={e => handleSelectLead(e.target.value)}
+                  required
+                >
+                  <option value="">Selecione o lead na lista...</option>
+                  {leads.map(l => (
+                    <option key={l.id} value={l.id.toString()}>
+                      {l.name} — {l.phone || l.cpf || 'Lead'}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
 
-          {/* Chave PIX do Cliente para Repasse */}
-          <div>
-            <label style={labelStyle}><QrCode size={15} color="#d97706" /> Chave PIX p/ Envio do Dinheiro</label>
-            <input
-              type="text"
-              style={inputStyle}
-              value={formData.pix_key}
-              onChange={e => setFormData({ ...formData, pix_key: e.target.value })}
-              placeholder="CPF, Telefone, E-mail ou Chave Aleatória"
-            />
-          </div>
-
-          {/* Operador / Consultor */}
-          <div>
-            <label style={labelStyle}><UserCheck size={15} color="#d97706" /> Operador / Consultor Responsável</label>
-
-            {/* Banner informativo para Evelin: lançando em nome de outro consultor */}
+            {/* Banner horizontal limpo para permissão especial (sem espremer colunas) */}
             {canLaunchForOthers && !isAdmin && (
               <div style={{
                 background: 'linear-gradient(135deg, #fef3c7 0%, #fef9ec 100%)',
                 border: '1.5px solid #fbbf24',
                 borderRadius: '12px',
-                padding: '0.65rem 1rem',
-                marginBottom: '0.6rem',
+                padding: '0.7rem 1rem',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '0.5rem',
+                gap: '0.6rem',
                 fontSize: '0.82rem',
-                fontWeight: 700,
-                color: '#92400e'
+                fontWeight: 600,
+                color: '#92400e',
+                lineHeight: 1.4
               }}>
-                <UserCheck size={14} color="#d97706" />
+                <UserCheck size={16} color="#d97706" style={{ flexShrink: 0 }} />
                 <span>
-                  <strong>Permissão Especial:</strong> Você pode lançar este empréstimo em nome de outro consultor.
-                  O registro ficará vinculado ao consultor selecionado e as observações registrarão que <strong>você lançou</strong>.
+                  <strong>Permissão Especial:</strong> Você pode lançar este empréstimo em nome de outro consultor. O registro ficará vinculado ao consultor escolhido e as observações indicarão que <strong>você lançou</strong>.
                 </span>
               </div>
             )}
 
-            <select
-              style={{
-                ...inputStyle,
-                background: (!canLaunchForOthers && (currentUser?.perfil === 'consultant' || currentUser?.perfil === 'consultor_externo')) ? '#f8fafc' : '#ffffff',
-                height: '50px'
-              }}
-              value={formData.consultant_id || ''}
-              onChange={e => setFormData({ ...formData, consultant_id: e.target.value || null })}
-              disabled={!canLaunchForOthers && (currentUser?.perfil === 'consultant' || currentUser?.perfil === 'consultor_externo')}
-            >
-              {!['consultant', 'consultor_externo', 'operator', 'manager'].includes(currentUser?.perfil || '') && !canLaunchForOthers && (
-                <option value="">Operação Direta da Empresa (Sem Consultor)</option>
-              )}
-              {/* Admins: opção de sem consultor */}
-              {isAdmin && (
-                <option value="">Operação Direta da Empresa (Sem Consultor)</option>
-              )}
-              {/* Evelin: opção de sem consultor + lista completa */}
-              {canLaunchForOthers && !isAdmin && (
-                <option value="">— Selecione o Consultor Responsável —</option>
-              )}
-              {/* Consultores comuns: apenas eles mesmos */}
-              {(!canLaunchForOthers) && ['consultant', 'consultor_externo', 'operator', 'manager'].includes(currentUser?.perfil || '') ? (
-                <option value={currentUser?.id}>{currentUser?.nome} (Sua Operação)</option>
-              ) : (
-                consultants.map(c => (
-                  <option key={c.id} value={c.id}>
-                    {c.full_name || c.email || 'Consultor'} ({((c.role || 'consultor').replace(/_/g, ' ')).toUpperCase()}) {isAdmin && c.commission_percentage != null ? `— ${c.commission_percentage}% de Comissão` : ''}
-                  </option>
-                ))
-              )}
-            </select>
+            {/* Linha 2 colunas equilibradas: Chave PIX + Operador/Consultor */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.25rem', alignItems: 'end' }}>
+              <div>
+                <label style={labelStyle}><QrCode size={15} color="#d97706" /> Chave PIX p/ Envio do Dinheiro</label>
+                <input
+                  type="text"
+                  style={{ ...inputStyle, height: '50px' }}
+                  value={formData.pix_key}
+                  onChange={e => setFormData({ ...formData, pix_key: e.target.value })}
+                  placeholder="CPF, Telefone, E-mail ou Chave Aleatória"
+                />
+              </div>
 
-            {/* Confirmação visual do consultor selecionado para Evelin */}
+              <div>
+                <label style={labelStyle}><UserCheck size={15} color="#d97706" /> Operador / Consultor Responsável</label>
+                <select
+                  style={{
+                    ...inputStyle,
+                    background: (!canLaunchForOthers && (currentUser?.perfil === 'consultant' || currentUser?.perfil === 'consultor_externo')) ? '#f8fafc' : '#ffffff',
+                    height: '50px'
+                  }}
+                  value={formData.consultant_id || ''}
+                  onChange={e => setFormData({ ...formData, consultant_id: e.target.value || null })}
+                  disabled={!canLaunchForOthers && (currentUser?.perfil === 'consultant' || currentUser?.perfil === 'consultor_externo')}
+                >
+                  {!['consultant', 'consultor_externo', 'operator', 'manager'].includes(currentUser?.perfil || '') && !canLaunchForOthers && (
+                    <option value="">Operação Direta da Empresa (Sem Consultor)</option>
+                  )}
+                  {isAdmin && (
+                    <option value="">Operação Direta da Empresa (Sem Consultor)</option>
+                  )}
+                  {canLaunchForOthers && !isAdmin && (
+                    <option value="">— Selecione o Consultor Responsável —</option>
+                  )}
+                  {(!canLaunchForOthers) && ['consultant', 'consultor_externo', 'operator', 'manager'].includes(currentUser?.perfil || '') ? (
+                    <option value={currentUser?.id}>{currentUser?.nome} (Sua Operação)</option>
+                  ) : (
+                    consultants.map(c => (
+                      <option key={c.id} value={c.id}>
+                        {c.full_name || c.email || 'Consultor'} ({((c.role || 'consultor').replace(/_/g, ' ')).toUpperCase()}) {isAdmin && c.commission_percentage != null ? `— ${c.commission_percentage}% de Comissão` : ''}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+            </div>
+
+            {/* Confirmação horizontal limpa do consultor selecionado */}
             {canLaunchForOthers && !isAdmin && formData.consultant_id && (() => {
               const chosen = consultants.find(c => c.id === formData.consultant_id);
               return chosen ? (
                 <div style={{
-                  marginTop: '0.5rem',
-                  padding: '0.5rem 0.9rem',
+                  padding: '0.6rem 0.95rem',
                   background: '#f0fdf4',
                   border: '1.5px solid #bbf7d0',
                   borderRadius: '10px',
@@ -955,154 +969,271 @@ const CreateLoan: React.FC = () => {
                   fontWeight: 700,
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '0.4rem'
+                  flexWrap: 'wrap',
+                  gap: '0.35rem'
                 }}>
-                  ✅ Empréstimo será registrado em nome de: <strong>{chosen.full_name}</strong>
+                  <span>✅ Empréstimo será registrado em nome de:</span>
+                  <strong>{chosen.full_name}</strong>
                   <span style={{ color: '#64748b', fontWeight: 500 }}>(lançado por você)</span>
                 </div>
               ) : null;
             })()}
           </div>
 
-          {/* Valor Desejado */}
-          <div>
-            <label style={labelStyle}>
-              {calculationMode === 'Valor Líquido' ? (
-                <><ArrowUpCircle size={15} color="#d97706" /> Valor Desejado (R$)</>
-              ) : (
-                <><PlusCircle size={15} color="#2563eb" /> Valor Desejado no PIX (R$)</>
-              )}
-            </label>
-            <div style={{ position: 'relative' }}>
-              <span style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', fontWeight: 900, color: '#d97706', fontSize: '1.1rem' }}>R$</span>
-              <input
-                type="number" step="0.01" min="10"
-                style={{ ...inputStyle, paddingLeft: '2.8rem', fontSize: '1.25rem', fontWeight: 900, color: '#0f172a' }}
-                value={formData.requested_amount || ''}
-                onChange={e => setFormData({ ...formData, requested_amount: Number(e.target.value) })}
-                placeholder="1800,00" required
-              />
+          {/* BLOCO 2: Valores, Cartão e Maquininha */}
+          <div style={{ background: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '18px', padding: '1.25rem 1.35rem', display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
+            <div style={{ paddingBottom: '0.65rem', borderBottom: '1px solid #e2e8f0' }}>
+              <span style={{ fontSize: '0.78rem', fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.6px', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <CreditCard size={15} color="#d97706" /> 2. Valor, Cartão & Maquininha
+              </span>
             </div>
-          </div>
 
-          {/* Bandeira do Cartão */}
-          <div>
-            <label style={labelStyle}><CreditCard size={15} color="#d97706" /> Bandeira do Cartão</label>
-            <select
-              style={{ ...inputStyle, height: '50px' }}
-              value={formData.card_flag_id}
-              onChange={e => setFormData({ ...formData, card_flag_id: e.target.value })}
-              required
-            >
-              {displayFlags.map(f => (
-                <option key={f.key} value={f.key}>
-                  {f.name} {isAdmin ? `(Taxa ${formData.installments}x: ${getRateForFlagAndInstallment(f.key, formData.installments, rateTableType, customTables)}%)` : ''}
-                </option>
-              ))}
-            </select>
-          </div>
+            {/* Linha 1 (2 colunas amplas): Valor Desejado + Bandeira do Cartão */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.25rem', alignItems: 'end' }}>
+              <div>
+                <label style={labelStyle}>
+                  {calculationMode === 'Valor Líquido' ? (
+                    <><ArrowUpCircle size={15} color="#d97706" /> Valor Desejado (R$)</>
+                  ) : (
+                    <><PlusCircle size={15} color="#2563eb" /> Valor Desejado no PIX (R$)</>
+                  )}
+                </label>
+                <div style={{ position: 'relative' }}>
+                  <span style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', fontWeight: 900, color: '#d97706', fontSize: '1.1rem' }}>R$</span>
+                  <input
+                    type="number" step="0.01" min="10"
+                    style={{ ...inputStyle, height: '50px', paddingLeft: '2.8rem', fontSize: '1.2rem', fontWeight: 900, color: '#0f172a' }}
+                    value={formData.requested_amount || ''}
+                    onChange={e => setFormData({ ...formData, requested_amount: Number(e.target.value) })}
+                    placeholder="1800,00" required
+                  />
+                </div>
+              </div>
 
-          {/* MAQUININHA UTILIZADA */}
-          <div>
-            <label style={labelStyle}><Cpu size={15} color="#d97706" /> Maquininha POS Utilizada</label>
-            <select
-              style={{ ...inputStyle, height: '50px' }}
-              value={formData.machine_id}
-              onChange={e => {
-                const val = e.target.value;
-                const m = machines.find(item => item.id.toString() === val);
-                setFormData(prev => ({
-                  ...prev,
-                  machine_id: val,
-                  machine_name: m?.name || val
-                }));
-              }}
-              required
-            >
-              {machines.map(m => (
-                <option key={m.id} value={m.id.toString()}>
-                  {isConsultant
-                    ? m.name
-                    : `${m.name} — ${Number(m.liquidation_days) === 0 ? '⚡ D+0 (Cai na hora / Mesmo dia)' : `📅 D+${m.liquidation_days || 1} (${m.liquidation_days === 1 ? 'Próximo dia útil' : `${m.liquidation_days} dias úteis`})`}`}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Canal da Operação */}
-          <div>
-            <label style={labelStyle}><Send size={15} color="#64748b" /> Canal da Operação</label>
-            <select
-              style={{ ...inputStyle, height: '50px' }}
-              value={formData.channel}
-              onChange={e => setFormData({ ...formData, channel: e.target.value })}
-            >
-              <option value="Presencial (Máquina Balcão)">Presencial (Máquina Balcão)</option>
-              <option value="Link de Pagamento Online">Link de Pagamento Online</option>
-              <option value="Operação Externa / Consultor">Operação Externa / Consultor</option>
-            </select>
-          </div>
-
-          {/* 4 Últimos Dígitos do Cartão */}
-          <div>
-            <label style={labelStyle}><Lock size={15} color="#64748b" /> 4 Últimos Dígitos do Cartão (Opcional)</label>
-            <input
-              type="text"
-              maxLength={4}
-              style={inputStyle}
-              value={formData.card_last_digits}
-              onChange={e => setFormData({ ...formData, card_last_digits: e.target.value.replace(/\D/g, '') })}
-              placeholder="Ex: 4892"
-            />
-          </div>
-
-          {/* SELEÇÃO DA QUANTIDADE DE VEZES QUE O CLIENTE SOLICITOU (1x a 18x) */}
-          <div style={{ gridColumn: '1 / -1', background: '#f8fafc', padding: '1.5rem', borderRadius: '20px', border: '1.5px solid #e2e8f0' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-              <label style={{ ...labelStyle, margin: 0, fontSize: '0.85rem' }}>
-                <CalendarDays size={16} color="#d97706" /> Quantidade de Vezes Solicitada pelo Cliente (1 a 18x):
-              </label>
-              <div style={{ background: '#d97706', color: '#fff', padding: '0.35rem 0.9rem', borderRadius: '10px', fontWeight: 900, fontSize: '0.9rem' }}>
-                Selecionado: {formData.installments}x {isAdmin ? `(Taxa: ${getRateForFlagAndInstallment(formData.card_flag_id, formData.installments, rateTableType, customTables)}%)` : ''}
+              <div>
+                <label style={labelStyle}><CreditCard size={15} color="#d97706" /> Bandeira do Cartão</label>
+                <select
+                  style={{ ...inputStyle, height: '50px' }}
+                  value={formData.card_flag_id}
+                  onChange={e => setFormData({ ...formData, card_flag_id: e.target.value })}
+                  required
+                >
+                  {displayFlags.map(f => (
+                    <option key={f.key} value={f.key}>
+                      {f.name} {isAdmin ? `(Taxa ${installmentDisplayLabel}: ${getRateForFlagAndInstallment(f.key, activeInstallmentKey, rateTableType, customTables)}%)` : ''}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
-            {/* Grid Interativo de 1x a 18x */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(85px, 1fr))', gap: '0.5rem' }}>
-              {Array.from({ length: 18 }, (_, i) => i + 1).map(n => {
-                const isSelected = formData.installments === n;
-                const r = getRateForFlagAndInstallment(formData.card_flag_id, n, rateTableType, customTables);
-                return (
-                  <button
-                    key={n}
-                    type="button"
-                    onClick={() => setFormData(prev => ({ ...prev, installments: n }))}
-                    style={{
-                      padding: '0.85rem 0.4rem',
-                      background: isSelected ? '#d97706' : '#ffffff',
-                      color: isSelected ? '#ffffff' : '#0f172a',
-                      border: `2px solid ${isSelected ? '#d97706' : '#cbd5e1'}`,
-                      borderRadius: '14px',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      gap: '0.25rem',
-                      boxShadow: isSelected ? '0 4px 12px rgba(0,168,89,0.3)' : '0 1px 2px rgba(0,0,0,0.02)',
-                      transition: 'all 0.15s'
-                    }}
-                  >
-                    <span style={{ fontWeight: 900, fontSize: '1.05rem' }}>{n}x</span>
-                    {isAdmin && (
-                      <span style={{ fontSize: '0.7rem', fontWeight: 800, color: isSelected ? '#dcfce7' : '#ef4444' }}>
-                        {r.toFixed(1)}%
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+            {/* Linha 2 (3 colunas simétricas): Maquininha + Canal + 4 Últimos Dígitos */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.25rem', alignItems: 'end' }}>
+              <div>
+                <label style={labelStyle}><Cpu size={15} color="#d97706" /> Maquininha POS Utilizada</label>
+                <select
+                  style={{ ...inputStyle, height: '50px' }}
+                  value={formData.machine_id}
+                  onChange={e => {
+                    const val = e.target.value;
+                    const m = machines.find(item => item.id.toString() === val);
+                    setFormData(prev => ({
+                      ...prev,
+                      machine_id: val,
+                      machine_name: m?.name || val
+                    }));
+                  }}
+                  required
+                >
+                  {machines.map(m => (
+                    <option key={m.id} value={m.id.toString()}>
+                      {isConsultant
+                        ? m.name
+                        : `${m.name} — ${Number(m.liquidation_days) === 0 ? '⚡ D+0 (Cai na hora / Mesmo dia)' : `📅 D+${m.liquidation_days || 1} (${m.liquidation_days === 1 ? 'Próximo dia útil' : `${m.liquidation_days} dias úteis`})`}`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={labelStyle}><Send size={15} color="#64748b" /> Canal da Operação</label>
+                <select
+                  style={{ ...inputStyle, height: '50px' }}
+                  value={formData.channel}
+                  onChange={e => setFormData({ ...formData, channel: e.target.value })}
+                >
+                  <option value="Presencial (Máquina Balcão)">Presencial (Máquina Balcão)</option>
+                  <option value="Link de Pagamento Online">Link de Pagamento Online</option>
+                  <option value="Operação Externa / Consultor">Operação Externa / Consultor</option>
+                </select>
+              </div>
+
+              <div>
+                <label style={labelStyle}><Lock size={15} color="#64748b" /> Últimos 4 Dígitos (Opcional)</label>
+                <input
+                  type="text"
+                  maxLength={4}
+                  style={{ ...inputStyle, height: '50px' }}
+                  value={formData.card_last_digits}
+                  onChange={e => setFormData({ ...formData, card_last_digits: e.target.value.replace(/\D/g, '') })}
+                  placeholder="Ex: 4892"
+                />
+              </div>
             </div>
           </div>
+
+          {/* BLOCO 3: MODALIDADE (CRÉDITO 1x A 18x OU DÉBITO À VISTA — SEM DUPLICAR 1x) */}
+          <div style={{ background: '#f8fafc', padding: '1.35rem', borderRadius: '18px', border: '1.5px solid #e2e8f0' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+              <label style={{ ...labelStyle, margin: 0, fontSize: '0.82rem' }}>
+                <CalendarDays size={16} color="#d97706" /> 3. Modalidade e Parcelamento:
+              </label>
+
+              {/* Seletor de Modalidade Separado: Crédito vs Débito */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+                <div style={{ display: 'inline-flex', background: '#e2e8f0', padding: '0.25rem', borderRadius: '12px', gap: '0.25rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isDebitMode) {
+                        setCustomMachineFeeRate(null);
+                        setFormData(prev => ({ ...prev, is_debit: false }));
+                      }
+                    }}
+                    style={{
+                      padding: '0.45rem 0.95rem',
+                      borderRadius: '9px',
+                      border: 'none',
+                      background: !isDebitMode ? '#d97706' : 'transparent',
+                      color: !isDebitMode ? '#ffffff' : '#475569',
+                      fontWeight: 800,
+                      fontSize: '0.8rem',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s',
+                      boxShadow: !isDebitMode ? '0 2px 6px rgba(217, 119, 6, 0.25)' : 'none'
+                    }}
+                  >
+                    💳 Crédito (1x a 18x)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomMachineFeeRate(null);
+                      setFormData(prev => ({ ...prev, is_debit: true, installments: 1 }));
+                    }}
+                    style={{
+                      padding: '0.45rem 0.95rem',
+                      borderRadius: '9px',
+                      border: 'none',
+                      background: isDebitMode ? '#2563eb' : 'transparent',
+                      color: isDebitMode ? '#ffffff' : '#475569',
+                      fontWeight: 800,
+                      fontSize: '0.8rem',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s',
+                      boxShadow: isDebitMode ? '0 2px 6px rgba(37, 99, 235, 0.28)' : 'none'
+                    }}
+                  >
+                    ⚡ Débito à Vista {isAdmin ? `(${getRateForFlagAndInstallment(formData.card_flag_id, DEBIT_RATE_KEY, rateTableType, customTables).toFixed(2)}%)` : ''}
+                  </button>
+                </div>
+
+                <div style={{ background: isDebitMode ? '#1d4ed8' : '#0f172a', color: '#fff', padding: '0.4rem 0.85rem', borderRadius: '10px', fontWeight: 900, fontSize: '0.82rem' }}>
+                  Selecionado: {installmentDisplayLabel} {isAdmin ? `(${getRateForFlagAndInstallment(formData.card_flag_id, activeInstallmentKey, rateTableType, customTables)}%)` : ''}
+                </div>
+              </div>
+            </div>
+
+            {isDebitMode ? (
+              /* Painel limpo quando Débito à Vista está selecionado */
+              <div style={{
+                background: 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)',
+                border: '1.5px solid #93c5fd',
+                borderRadius: '14px',
+                padding: '1rem 1.25rem',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '0.75rem'
+              }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                  <span style={{ fontWeight: 900, fontSize: '0.95rem', color: '#1e3a8a' }}>
+                    ⚡ Modalidade Cartão de Débito (À Vista — 1x) ativa
+                  </span>
+                  <span style={{ fontSize: '0.8rem', color: '#1e40af', fontWeight: 600 }}>
+                    {isAdmin
+                      ? `Taxa cliente: ${Number(formData.interest_rate || 0).toFixed(2)}% • MDR maquininha: ${Number(machFeePercent || 0).toFixed(2)}% (ambas editáveis abaixo).`
+                      : 'Operação à vista no cartão de débito selecionada com cálculo instantâneo.'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomMachineFeeRate(null);
+                    setFormData(prev => ({ ...prev, is_debit: false }));
+                  }}
+                  style={{
+                    padding: '0.5rem 0.9rem',
+                    borderRadius: '10px',
+                    border: '1.5px solid #93c5fd',
+                    background: '#ffffff',
+                    color: '#1d4ed8',
+                    fontWeight: 800,
+                    fontSize: '0.78rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Trocar para Crédito (1x a 18x)
+                </button>
+              </div>
+            ) : (
+              /* Grade limpa e simétrica exclusivamente de Crédito: 1x a 18x (sem duplicar 1x) */
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))', gap: '0.55rem' }}>
+                {Array.from({ length: 18 }, (_, i) => i + 1).map(n => {
+                  const isSelected = !isDebitMode && formData.installments === n;
+                  const r = getRateForFlagAndInstallment(formData.card_flag_id, n, rateTableType, customTables);
+                  return (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => {
+                        setCustomMachineFeeRate(null);
+                        setFormData(prev => ({ ...prev, is_debit: false, installments: n }));
+                      }}
+                      style={{
+                        padding: '0.75rem 0.4rem',
+                        background: isSelected ? '#d97706' : '#ffffff',
+                        color: isSelected ? '#ffffff' : '#0f172a',
+                        border: `2px solid ${isSelected ? '#d97706' : '#cbd5e1'}`,
+                        borderRadius: '12px',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '0.2rem',
+                        boxShadow: isSelected ? '0 4px 12px rgba(217, 119, 6, 0.28)' : '0 1px 2px rgba(0,0,0,0.02)',
+                        transition: 'all 0.15s'
+                      }}
+                    >
+                      <span style={{ fontWeight: 900, fontSize: '1rem' }}>{n}x</span>
+                      {isAdmin && (
+                        <span style={{ fontSize: '0.7rem', fontWeight: 800, color: isSelected ? '#fef3c7' : '#ef4444' }}>
+                          {r.toFixed(1)}%
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+        </div>
+
+        {/* Grid Secundário (Taxas Admin, Resultados e Observações) */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.75rem', marginBottom: '2rem' }}>
 
           {/* Taxas da Operação: Cliente e Maquininha (Exclusivo Admin) */}
           {isAdmin && (
@@ -1113,7 +1244,7 @@ const CreateLoan: React.FC = () => {
                   <label style={{ ...labelStyle, margin: 0 }}>
                     <Percent size={15} color="#ef4444" /> Taxa de Juros Aplicada ao Cliente (%)
                   </label>
-                  <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>Tabela Oficial ({formData.installments}x)</span>
+                  <span style={{ fontSize: '0.75rem', color: isDebitMode ? '#1d4ed8' : '#64748b', fontWeight: 700 }}>Tabela Oficial ({installmentDisplayLabel})</span>
                 </div>
                 <input
                   type="number" step="0.01"
@@ -1177,10 +1308,14 @@ const CreateLoan: React.FC = () => {
           {/* PAINEL DE RESULTADOS PASSO A PASSO COM RETENÇÃO PRECISA E LUCRO REAL */}
           <div style={{ gridColumn: '1 / -1', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.25rem', background: 'linear-gradient(135deg, #f0fdf4 0%, #ffffff 100%)', padding: '1.75rem', borderRadius: '20px', border: '2px solid #bbf7d0', boxShadow: '0 4px 15px rgba(0,168,89,0.05)' }}>
 
-            {/* 1. Parcela Mensal */}
+            {/* 1. Parcela Mensal / Débito */}
             <div style={{ background: '#ffffff', padding: '1.25rem', borderRadius: '16px', border: '1px solid #e2e8f0', boxShadow: '0 2px 6px rgba(0,0,0,0.02)' }}>
-              <span style={{ color: '#64748b', fontSize: '0.75rem', display: 'block', fontWeight: 800, textTransform: 'uppercase', marginBottom: '0.4rem' }}>Plano de Parcelamento</span>
-              <span style={{ color: '#0f172a', fontWeight: 900, fontSize: '1.5rem' }}>{currentInstallments}x de R$ {formatCurrency(installmentValue)}</span>
+              <span style={{ color: '#64748b', fontSize: '0.75rem', display: 'block', fontWeight: 800, textTransform: 'uppercase', marginBottom: '0.4rem' }}>
+                {isDebitMode ? 'Modalidade Débito' : 'Plano de Parcelamento'}
+              </span>
+              <span style={{ color: isDebitMode ? '#1d4ed8' : '#0f172a', fontWeight: 900, fontSize: '1.45rem' }}>
+                {installmentDisplayLabel} de R$ {formatCurrency(installmentValue)}
+              </span>
               <div style={{ fontSize: '0.8rem', color: '#1e40af', marginTop: '0.4rem', fontWeight: 800 }}>
                 Total Cartão: R$ {formatCurrency(safeGrossAmount)}
               </div>

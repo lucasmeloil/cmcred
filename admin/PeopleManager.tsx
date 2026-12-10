@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
 import { supabaseAdmin } from '../lib/supabaseAdmin';
 import { 
-  UserPlus, Search, Filter, Edit2, Trash2, Users, Copy, Check, Sparkles, 
-  MapPin, Home, Loader2, Navigation, Building2, X, CheckCircle, ShieldCheck
+  UserPlus, Search, Edit2, Trash2, Users, Copy, Check, Sparkles, 
+  MapPin, Home, Loader2, Navigation, Building2, X, CheckCircle, ShieldCheck,
+  Phone, Mail, QrCode, LayoutGrid, List, CreditCard, MessageCircle
 } from 'lucide-react';
 import { useAuth } from './AuthContext';
 import type { Customer } from './types';
@@ -26,6 +27,9 @@ const PeopleManager: React.FC = () => {
 
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [viewMode, setViewMode] = useState<'table' | 'cards'>(() => (typeof window !== 'undefined' && window.innerWidth < 900 ? 'cards' : 'table'));
+  const [hoveredRowId, setHoveredRowId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [pixValidation, setPixValidation] = useState<PixValidationResult | null>(null);
@@ -446,207 +450,738 @@ const PeopleManager: React.FC = () => {
     admin: '#d97706'
   };
 
-  const filtered = people.filter(c => {
-    const q = search.toLowerCase();
-    const matchSearch = (
-      c.name?.toLowerCase().includes(q) || 
-      c.cpf?.includes(search) ||
-      c.pix_key?.toLowerCase().includes(q) ||
-      c.phone?.includes(search) ||
-      c.city?.toLowerCase().includes(q) ||
-      c.neighborhood?.toLowerCase().includes(q) ||
-      c.address?.toLowerCase().includes(q) ||
-      c.cep?.includes(search)
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const digitsQ = search.replace(/\D/g, '');
+    return people.filter(c => {
+      const matchSearch = !q || (
+        c.name?.toLowerCase().includes(q) || 
+        c.cpf?.includes(search) ||
+        (digitsQ.length >= 3 && (c.cpf?.replace(/\D/g, '').includes(digitsQ) || c.phone?.replace(/\D/g, '').includes(digitsQ))) ||
+        c.pix_key?.toLowerCase().includes(q) ||
+        c.phone?.includes(search) ||
+        c.email?.toLowerCase().includes(q) ||
+        c.city?.toLowerCase().includes(q) ||
+        c.neighborhood?.toLowerCase().includes(q) ||
+        c.address?.toLowerCase().includes(q) ||
+        c.cep?.includes(search)
+      );
+      const matchType = typeFilter === 'all' || (c.person_type || 'customer') === typeFilter;
+      const matchStatus = statusFilter === 'all' || (c.status || 'active') === statusFilter;
+      return matchSearch && matchType && matchStatus;
+    });
+  }, [people, search, typeFilter, statusFilter]);
+
+  const stats = useMemo(() => {
+    const total = people.length;
+    const active = people.filter(p => (p.status || 'active') === 'active').length;
+    const withPix = people.filter(p => Boolean(p.pix_key && p.pix_key.trim())).length;
+    return { total, active, withPix };
+  }, [people]);
+
+  const getInitials = (name?: string | null) => {
+    if (!name) return 'CL';
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  };
+
+  const getWhatsAppUrl = (phone?: string | null) => {
+    const digits = (phone || '').replace(/\D/g, '');
+    if (digits.length < 10) return null;
+    const full = digits.startsWith('55') ? digits : `55${digits}`;
+    return `https://wa.me/${full}`;
+  };
+
+  const renderAddressBlock = (p: Customer) => {
+    const streetLine = p.address
+      ? `${p.address}${p.address_number ? `, nº ${p.address_number}` : ''}${p.complement ? ` (${p.complement})` : ''}`
+      : '';
+    const cityLine = [p.neighborhood, p.city, p.state].filter(Boolean).join(' • ');
+
+    if (!streetLine && !cityLine && !p.cep) {
+      return <span style={{ color: '#94a3b8', fontSize: '0.78rem', fontStyle: 'italic' }}>Endereço não informado</span>;
+    }
+
+    return (
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.4rem' }}>
+        <MapPin size={14} color="#d97706" style={{ flexShrink: 0, marginTop: '2px' }} />
+        <div style={{ minWidth: 0 }}>
+          <div style={{ color: '#0f172a', fontSize: '0.82rem', fontWeight: 700, lineHeight: 1.3 }}>
+            {streetLine || cityLine || `CEP ${p.cep}`}
+          </div>
+          {streetLine && (cityLine || p.cep) && (
+            <div style={{ color: '#64748b', fontSize: '0.74rem', marginTop: '2px', lineHeight: 1.3 }}>
+              {cityLine}
+              {p.cep && <span style={{ marginLeft: cityLine ? '6px' : 0, color: '#94a3b8', fontFamily: 'monospace' }}>CEP {p.cep}</span>}
+            </div>
+          )}
+          {!streetLine && cityLine && p.cep && (
+            <div style={{ color: '#94a3b8', fontSize: '0.72rem', marginTop: '1px', fontFamily: 'monospace' }}>
+              CEP {p.cep}
+            </div>
+          )}
+        </div>
+      </div>
     );
-    const matchType = typeFilter === 'all' || c.person_type === typeFilter;
-    return matchSearch && matchType;
-  });
+  };
+
+  const effectiveViewMode = isMobile ? 'cards' : viewMode;
 
   return (
-    <div style={{ padding: isMobile ? '1.25rem' : '2.5rem' }}>
-      {/* Barra de Ações Superior (Integrada com o Topbar) */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', marginBottom: '2rem' }}>
-        <div>
-          <h2 style={{ color: '#0f172a', fontSize: isMobile ? '1.25rem' : '1.5rem', margin: 0, fontWeight: 900, display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-            <Users size={isMobile ? 22 : 26} color="#d97706" /> Base de Clientes & Portadores
-          </h2>
-          <p style={{ color: '#64748b', marginTop: '0.35rem', fontWeight: 500, fontSize: isMobile ? '0.8rem' : '0.9rem' }}>
-            Consulte e gerencie portadores com endereço completo integrado e Chave Pix para repasses.
-          </p>
+    <div style={{ padding: isMobile ? '1rem' : '1.75rem 2rem', maxWidth: '1500px', margin: '0 auto', boxSizing: 'border-box' }}>
+      {/* Hero Header Moderno (Dark Obsidian & Gold) */}
+      <div style={{
+        background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 65%, #111827 100%)',
+        borderRadius: '22px',
+        padding: isMobile ? '1.25rem' : '1.6rem 2rem',
+        marginBottom: '1.35rem',
+        border: '1px solid rgba(217, 119, 6, 0.25)',
+        boxShadow: '0 14px 30px -10px rgba(15, 23, 42, 0.28)',
+        color: '#ffffff'
+      }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem' }}>
+            <div style={{
+              width: isMobile ? '44px' : '50px',
+              height: isMobile ? '44px' : '50px',
+              borderRadius: '15px',
+              background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              boxShadow: '0 8px 18px -4px rgba(217, 119, 6, 0.45)',
+              flexShrink: 0
+            }}>
+              <Users size={isMobile ? 22 : 25} color="#ffffff" />
+            </div>
+            <div>
+              <h2 style={{ color: '#ffffff', fontSize: isMobile ? '1.2rem' : '1.5rem', margin: 0, fontWeight: 900, letterSpacing: '-0.02em' }}>
+                Base de Clientes & Portadores
+              </h2>
+              <p style={{ color: '#94a3b8', margin: '0.2rem 0 0', fontWeight: 500, fontSize: isMobile ? '0.78rem' : '0.86rem' }}>
+                Visualização rápida de portadores, contatos, endereço e Chave PIX para repasses.
+              </p>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', width: isMobile ? '100%' : 'auto' }}>
+            <RealtimeStatusBadge status={syncStatus} lastSyncTime={lastSyncTime} onRefresh={forceSync} />
+            <button 
+              className="action-button"
+              onClick={() => {
+                setFormData(initialPerson);
+                setPixValidation(null);
+                setCepStatus(null);
+                setEditingId(null);
+                setShowForm(true);
+              }}
+              style={{ 
+                background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
+                color: '#fff',
+                border: 'none', 
+                padding: '0.78rem 1.45rem',
+                borderRadius: '13px',
+                fontWeight: 800,
+                fontSize: '0.9rem',
+                cursor: 'pointer',
+                boxShadow: '0 10px 20px -4px rgba(217,119,6,0.45)', 
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                whiteSpace: 'nowrap',
+                flex: isMobile ? 1 : 'none',
+                justifyContent: 'center'
+              }}
+            >
+              <UserPlus size={18} /> Cadastrar Cliente
+            </button>
+          </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-          <RealtimeStatusBadge status={syncStatus} lastSyncTime={lastSyncTime} onRefresh={forceSync} />
-          <button 
-            className="action-button"
-            onClick={() => {
-              setFormData(initialPerson);
-              setPixValidation(null);
-              setCepStatus(null);
-              setEditingId(null);
-              setShowForm(true);
-            }}
-            style={{ 
-              background: '#d97706', color: '#fff', border: 'none', 
-              padding: '0.85rem 1.75rem', borderRadius: '14px', fontWeight: 700, 
-              cursor: 'pointer', boxShadow: '0 10px 15px -3px rgba(217,119,6,0.2)', 
-              display: 'flex', alignItems: 'center', gap: '0.5rem', whiteSpace: 'nowrap',
-              width: isMobile ? '100%' : 'auto', justifyContent: 'center'
-            }}
-          >
-            <UserPlus size={20} /> Cadastrar Cliente
-          </button>
+
+        {/* Faixa de KPIs Compactos */}
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+          gap: '0.75rem',
+          marginTop: '1.25rem',
+          paddingTop: '1.1rem',
+          borderTop: '1px solid rgba(255, 255, 255, 0.08)'
+        }}>
+          <div style={{ background: 'rgba(255,255,255,0.05)', borderRadius: '12px', padding: '0.65rem 0.9rem', border: '1px solid rgba(255,255,255,0.07)' }}>
+            <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.4px' }}>Total na Base</div>
+            <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#ffffff', marginTop: '2px' }}>{stats.total}</div>
+          </div>
+          <div style={{ background: 'rgba(16,185,129,0.08)', borderRadius: '12px', padding: '0.65rem 0.9rem', border: '1px solid rgba(16,185,129,0.2)' }}>
+            <div style={{ fontSize: '0.7rem', color: '#6ee7b7', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.4px' }}>Clientes Ativos</div>
+            <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#34d399', marginTop: '2px' }}>{stats.active}</div>
+          </div>
+          <div style={{ background: 'rgba(245,158,11,0.09)', borderRadius: '12px', padding: '0.65rem 0.9rem', border: '1px solid rgba(245,158,11,0.22)' }}>
+            <div style={{ fontSize: '0.7rem', color: '#fcd34d', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.4px' }}>Com Chave PIX</div>
+            <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#fbbf24', marginTop: '2px' }}>{stats.withPix}</div>
+          </div>
+          <div style={{ background: 'rgba(59,130,246,0.09)', borderRadius: '12px', padding: '0.65rem 0.9rem', border: '1px solid rgba(59,130,246,0.2)' }}>
+            <div style={{ fontSize: '0.7rem', color: '#93c5fd', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.4px' }}>Exibindo Agora</div>
+            <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#60a5fa', marginTop: '2px' }}>{filtered.length}</div>
+          </div>
         </div>
       </div>
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', marginBottom: '2rem' }}>
-        <div style={{ position: 'relative', flex: '1 1 300px' }}>
-          <span style={{ position: 'absolute', left: '1rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }}><Search size={18} /></span>
+      {/* Barra Unificada de Busca, Filtros e Alternância de Visualização */}
+      <div style={{
+        background: '#ffffff',
+        border: '1px solid #e2e8f0',
+        borderRadius: '18px',
+        padding: '0.9rem 1rem',
+        marginBottom: '1.25rem',
+        boxShadow: '0 4px 12px -4px rgba(15, 23, 42, 0.04)',
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: '0.75rem'
+      }}>
+        <div style={{ position: 'relative', flex: '1 1 280px' }}>
+          <span style={{ position: 'absolute', left: '0.95rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8', display: 'flex' }}>
+            <Search size={17} />
+          </span>
           <input 
             placeholder="Buscar por nome, CPF, telefone, chave PIX, endereço ou cidade..."
             value={search}
             onChange={e => setSearch(e.target.value)}
-            style={{ ...inputStyle, paddingLeft: '2.75rem' }}
+            style={{
+              ...inputStyle,
+              padding: '0.7rem 2.4rem 0.7rem 2.6rem',
+              background: '#f8fafc',
+              borderColor: search ? '#d97706' : '#e2e8f0',
+              fontSize: '0.88rem',
+              fontWeight: 600
+            }}
           />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              title="Limpar busca"
+              style={{
+                position: 'absolute',
+                right: '0.65rem',
+                top: '50%',
+                transform: 'translateY(-50%)',
+                background: '#e2e8f0',
+                border: 'none',
+                borderRadius: '50%',
+                width: '22px',
+                height: '22px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                color: '#475569'
+              }}
+            >
+              <X size={13} />
+            </button>
+          )}
         </div>
-        <div style={{ width: isMobile ? '100%' : '220px' }}>
-          <select 
-            value={typeFilter} 
-            onChange={e => setTypeFilter(e.target.value)}
-            style={inputStyle}
-          >
-            <option value="all">Todos os Perfis</option>
-            <option value="customer">Apenas Clientes</option>
-            <option value="employee">Apenas Funcionários</option>
-            <option value="admin">Apenas Administradores</option>
-          </select>
-        </div>
+
+        <select 
+          value={typeFilter} 
+          onChange={e => setTypeFilter(e.target.value)}
+          style={{ ...inputStyle, width: isMobile ? 'calc(50% - 0.375rem)' : '175px', padding: '0.7rem 0.85rem', fontSize: '0.84rem', fontWeight: 700, background: '#f8fafc' }}
+        >
+          <option value="all">Todos os Perfis</option>
+          <option value="customer">Apenas Clientes</option>
+          <option value="employee">Apenas Funcionários</option>
+          <option value="admin">Apenas Admins</option>
+        </select>
+
+        <select 
+          value={statusFilter} 
+          onChange={e => setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')}
+          style={{ ...inputStyle, width: isMobile ? 'calc(50% - 0.375rem)' : '145px', padding: '0.7rem 0.85rem', fontSize: '0.84rem', fontWeight: 700, background: '#f8fafc' }}
+        >
+          <option value="all">Todos Status</option>
+          <option value="active">Somente Ativos</option>
+          <option value="inactive">Somente Inativos</option>
+        </select>
+
+        {!isMobile && (
+          <div style={{ display: 'inline-flex', background: '#f1f5f9', padding: '0.25rem', borderRadius: '11px', gap: '0.2rem', border: '1px solid #e2e8f0' }}>
+            <button
+              type="button"
+              onClick={() => setViewMode('table')}
+              title="Visualização em Lista"
+              style={{
+                padding: '0.45rem 0.75rem',
+                borderRadius: '8px',
+                border: 'none',
+                background: viewMode === 'table' ? '#ffffff' : 'transparent',
+                color: viewMode === 'table' ? '#d97706' : '#64748b',
+                fontWeight: 800,
+                fontSize: '0.78rem',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                boxShadow: viewMode === 'table' ? '0 2px 6px rgba(15,23,42,0.08)' : 'none'
+              }}
+            >
+              <List size={15} /> Lista
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('cards')}
+              title="Visualização em Cards"
+              style={{
+                padding: '0.45rem 0.75rem',
+                borderRadius: '8px',
+                border: 'none',
+                background: viewMode === 'cards' ? '#ffffff' : 'transparent',
+                color: viewMode === 'cards' ? '#d97706' : '#64748b',
+                fontWeight: 800,
+                fontSize: '0.78rem',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                boxShadow: viewMode === 'cards' ? '0 2px 6px rgba(15,23,42,0.08)' : 'none'
+              }}
+            >
+              <LayoutGrid size={15} /> Cards
+            </button>
+          </div>
+        )}
       </div>
 
-      <div style={{ background: '#ffffff', borderRadius: '24px', border: '1px solid #f1f5f9', overflow: 'hidden', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.02)' }}>
-        {loading && people.length === 0 ? (
-          <div style={{ padding: '4rem', textAlign: 'center', color: '#64748b', fontWeight: 600, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.75rem' }}>
-            <Loader2 size={32} color="#d97706" style={{ animation: 'spin 1s linear infinite' }} />
-            <span>Sincronizando cadastros com o servidor...</span>
-          </div>
-        ) : filtered.length === 0 ? (
-          <div style={{ padding: '4rem', textAlign: 'center', color: '#64748b', fontWeight: 600 }}>Nenhum cadastro encontrado.</div>
-        ) : (
-          <div style={{ overflowX: 'auto' }}>
+      {/* Área Principal da Lista de Clientes */}
+      {loading && people.length === 0 ? (
+        <div style={{ background: '#ffffff', borderRadius: '22px', border: '1px solid #e2e8f0', padding: '4rem', textAlign: 'center', color: '#64748b', fontWeight: 600, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.75rem' }}>
+          <Loader2 size={32} color="#d97706" style={{ animation: 'spin 1s linear infinite' }} />
+          <span>Sincronizando cadastros com o servidor...</span>
+        </div>
+      ) : filtered.length === 0 ? (
+        <div style={{ background: '#ffffff', borderRadius: '22px', border: '1px solid #e2e8f0', padding: '4rem 1.5rem', textAlign: 'center', color: '#64748b' }}>
+          <Users size={38} color="#cbd5e1" style={{ marginBottom: '0.75rem' }} />
+          <div style={{ fontWeight: 800, fontSize: '1rem', color: '#334155' }}>Nenhum cliente encontrado</div>
+          <div style={{ fontSize: '0.85rem', marginTop: '0.25rem' }}>Tente ajustar o termo de busca ou os filtros acima.</div>
+        </div>
+      ) : effectiveViewMode === 'cards' ? (
+        /* VISUALIZAÇÃO EM CARDS (Automática no Mobile e Opcional no Desktop) */
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(310px, 1fr))', gap: '1rem' }}>
+          {filtered.map(p => {
+            const pType = p.person_type || 'customer';
+            const isActive = (p.status || 'active') === 'active';
+            const waUrl = getWhatsAppUrl(p.phone);
+            return (
+              <div
+                key={p.id}
+                style={{
+                  background: '#ffffff',
+                  borderRadius: '18px',
+                  border: '1.5px solid #e2e8f0',
+                  padding: '1.15rem',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.9rem',
+                  boxShadow: '0 4px 12px -4px rgba(15,23,42,0.05)',
+                  transition: 'transform 0.15s, box-shadow 0.15s'
+                }}
+              >
+                {/* Topo do Card: Avatar + Nome + Status */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
+                    <div style={{
+                      width: '42px',
+                      height: '42px',
+                      borderRadius: '13px',
+                      background: `linear-gradient(135deg, ${typeColors[pType]}20 0%, ${typeColors[pType]}10 100%)`,
+                      border: `1.5px solid ${typeColors[pType]}35`,
+                      color: typeColors[pType],
+                      fontWeight: 900,
+                      fontSize: '0.88rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0
+                    }}>
+                      {getInitials(p.name)}
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ color: '#0f172a', fontWeight: 800, fontSize: '0.95rem', lineHeight: 1.25, wordBreak: 'break-word' }}>
+                        {p.name}
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginTop: '0.25rem', flexWrap: 'wrap' }}>
+                        <span style={{ background: `${typeColors[pType]}14`, color: typeColors[pType], padding: '2px 7px', borderRadius: '6px', fontSize: '0.67rem', fontWeight: 800, textTransform: 'uppercase' }}>
+                          {typeLabels[pType]}
+                        </span>
+                        <span style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.3rem',
+                          fontSize: '0.7rem',
+                          fontWeight: 800,
+                          color: isActive ? '#059669' : '#dc2626',
+                          background: isActive ? '#ecfdf5' : '#fef2f2',
+                          padding: '2px 7px',
+                          borderRadius: '6px'
+                        }}>
+                          <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: isActive ? '#10b981' : '#ef4444' }} />
+                          {isActive ? 'Ativo' : 'Inativo'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Bloco de Dados: CPF, Telefone, E-mail e Endereço */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', background: '#f8fafc', borderRadius: '12px', padding: '0.8rem 0.9rem', border: '1px solid #f1f5f9' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: '#334155', fontSize: '0.82rem', fontWeight: 700, fontFamily: 'monospace' }}>
+                      <CreditCard size={13} color="#64748b" /> {p.cpf || 'CPF não informado'}
+                    </span>
+                    {p.phone && (
+                      waUrl ? (
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', color: '#059669', fontSize: '0.8rem', fontWeight: 700, textDecoration: 'none' }}
+                          title="Abrir no WhatsApp"
+                        >
+                          <MessageCircle size={13} /> {p.phone}
+                        </a>
+                      ) : (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', color: '#475569', fontSize: '0.8rem', fontWeight: 600 }}>
+                          <Phone size={13} /> {p.phone}
+                        </span>
+                      )
+                    )}
+                  </div>
+                  {p.email && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: '#64748b', fontSize: '0.76rem', fontWeight: 500 }}>
+                      <Mail size={12} /> {p.email}
+                    </div>
+                  )}
+                  <div style={{ paddingTop: '0.35rem', borderTop: '1px dashed #e2e8f0' }}>
+                    {renderAddressBlock(p)}
+                  </div>
+                </div>
+
+                {/* Chave PIX em Destaque */}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', background: p.pix_key ? '#f0fdf4' : '#fef2f2', border: `1px solid ${p.pix_key ? '#bbf7d0' : '#fecaca'}`, borderRadius: '11px', padding: '0.55rem 0.75rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', minWidth: 0 }}>
+                    <QrCode size={15} color={p.pix_key ? '#15803d' : '#dc2626'} style={{ flexShrink: 0 }} />
+                    <span style={{
+                      fontFamily: 'monospace',
+                      fontWeight: 800,
+                      fontSize: '0.8rem',
+                      color: p.pix_key ? '#14532d' : '#b91c1c',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap'
+                    }}>
+                      {p.pix_key || 'Chave PIX Pendente'}
+                    </span>
+                  </div>
+                  {p.pix_key && (
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(p.pix_key || '', p.id)}
+                      style={{
+                        background: copiedPixId === p.id ? '#15803d' : '#ffffff',
+                        color: copiedPixId === p.id ? '#ffffff' : '#15803d',
+                        border: '1px solid #86efac',
+                        borderRadius: '8px',
+                        padding: '0.3rem 0.6rem',
+                        fontSize: '0.72rem',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.25rem',
+                        flexShrink: 0
+                      }}
+                    >
+                      {copiedPixId === p.id ? <><Check size={12} /> Copiado</> : <><Copy size={12} /> Copiar</>}
+                    </button>
+                  )}
+                </div>
+
+                {/* Ações do Card */}
+                <div style={{ display: 'flex', gap: '0.5rem', marginTop: 'auto' }}>
+                  <button
+                    type="button"
+                    onClick={() => handleEdit(p)}
+                    style={{
+                      flex: 1,
+                      background: '#f8fafc',
+                      border: '1.5px solid #cbd5e1',
+                      color: '#0f172a',
+                      padding: '0.55rem 0.8rem',
+                      borderRadius: '10px',
+                      fontSize: '0.8rem',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.4rem'
+                    }}
+                  >
+                    <Edit2 size={14} color="#d97706" /> Editar Cadastro
+                  </button>
+                  {(isSuperAdmin || canDeleteRecords) && (
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(p.id)}
+                      title="Excluir cadastro"
+                      style={{
+                        background: '#fff5f5',
+                        border: '1.5px solid #fecaca',
+                        color: '#dc2626',
+                        padding: '0.55rem 0.75rem',
+                        borderRadius: '10px',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center'
+                      }}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        /* VISUALIZAÇÃO EM LISTA COMPACTA (SEM CORTAR COLUNAS NA HORIZONTAL) */
+        <div style={{ background: '#ffffff', borderRadius: '20px', border: '1px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 8px 20px -8px rgba(15,23,42,0.06)' }}>
+          <div style={{ overflowX: 'auto', maxHeight: '68vh', overflowY: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0 }}>
-              <thead>
-                <tr style={{ background: '#f8fafc' }}>
-                  {['Portador / E-mail', 'Tipo', 'CPF', 'Telefone', 'Endereço Completo', 'Chave PIX (Para Repasse)', 'Status', 'Ações'].map(h => (
-                    <th key={h} style={{ padding: '1.25rem 1.5rem', color: '#64748b', textAlign: 'left', fontSize: '0.7rem', textTransform: 'uppercase', fontWeight: 700, letterSpacing: '0.5px', whiteSpace: 'nowrap' }}>{h}</th>
+              <thead style={{ position: 'sticky', top: 0, zIndex: 2 }}>
+                <tr style={{ background: '#f8fafc', boxShadow: 'inset 0 -1px 0 #e2e8f0' }}>
+                  {[
+                    { label: 'Portador / Cliente', align: 'left' as const },
+                    { label: 'CPF & Contato', align: 'left' as const },
+                    { label: 'Localização', align: 'left' as const },
+                    { label: 'Chave PIX (Repasse)', align: 'left' as const },
+                    { label: 'Ações', align: 'right' as const }
+                  ].map(col => (
+                    <th
+                      key={col.label}
+                      style={{
+                        padding: '0.9rem 1rem',
+                        color: '#475569',
+                        textAlign: col.align,
+                        fontSize: '0.7rem',
+                        textTransform: 'uppercase',
+                        fontWeight: 800,
+                        letterSpacing: '0.5px',
+                        whiteSpace: 'nowrap',
+                        background: '#f8fafc'
+                      }}
+                    >
+                      {col.label}
+                    </th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {filtered.map(p => (
-                  <tr key={p.id} style={{ borderBottom: '1px solid #f1f5f9', transition: 'background 0.2s' }}>
-                    <td style={{ padding: '1.25rem 1.5rem', minWidth: '180px' }}>
-                      <div style={{ color: '#0f172a', fontWeight: 700 }}>{p.name}</div>
-                      <div style={{ color: '#64748b', fontSize: '0.8rem', fontWeight: 500 }}>{p.email || 'Sem e-mail'}</div>
-                    </td>
-                    <td style={{ padding: '1.25rem 1.5rem', whiteSpace: 'nowrap' }}>
-                      <span style={{ background: `${typeColors[p.person_type || 'customer']}10`, color: typeColors[p.person_type || 'customer'], padding: '0.35rem 0.85rem', borderRadius: '10px', fontSize: '0.75rem', fontWeight: 800 }}>
-                        {typeLabels[p.person_type || 'customer'].toUpperCase()}
-                      </span>
-                    </td>
-                    <td style={{ padding: '1.25rem 1.5rem', color: '#1e293b', fontWeight: 600, whiteSpace: 'nowrap' }}>{p.cpf || '—'}</td>
-                    <td style={{ padding: '1.25rem 1.5rem', color: '#64748b', fontWeight: 500, whiteSpace: 'nowrap' }}>{p.phone || '—'}</td>
-                    
-                    {/* Endereço Completo */}
-                    <td style={{ padding: '1.25rem 1.5rem', minWidth: '220px' }}>
-                      {p.address || p.city ? (
-                        <div>
-                          <div style={{ color: '#0f172a', fontSize: '0.85rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                            <MapPin size={13} color="#d97706" style={{ flexShrink: 0 }} />
-                            <span>
-                              {p.address ? `${p.address}${p.address_number ? `, nº ${p.address_number}` : ''}` : ''}
-                              {p.complement ? ` (${p.complement})` : ''}
-                            </span>
+                {filtered.map(p => {
+                  const pType = p.person_type || 'customer';
+                  const isActive = (p.status || 'active') === 'active';
+                  const waUrl = getWhatsAppUrl(p.phone);
+                  const isHovered = hoveredRowId === p.id;
+                  return (
+                    <tr
+                      key={p.id}
+                      onMouseEnter={() => setHoveredRowId(p.id)}
+                      onMouseLeave={() => setHoveredRowId(null)}
+                      style={{
+                        background: isHovered ? '#fffbeb' : '#ffffff',
+                        transition: 'background 0.15s'
+                      }}
+                    >
+                      {/* Coluna 1: Avatar + Nome + Tipo + Status */}
+                      <td style={{ padding: '0.9rem 1rem', borderBottom: '1px solid #f1f5f9', minWidth: '220px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                          <div style={{
+                            width: '38px',
+                            height: '38px',
+                            borderRadius: '11px',
+                            background: `linear-gradient(135deg, ${typeColors[pType]}20 0%, ${typeColors[pType]}10 100%)`,
+                            border: `1.5px solid ${typeColors[pType]}35`,
+                            color: typeColors[pType],
+                            fontWeight: 900,
+                            fontSize: '0.8rem',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0
+                          }}>
+                            {getInitials(p.name)}
                           </div>
-                          <div style={{ color: '#64748b', fontSize: '0.75rem', marginTop: '2px', paddingLeft: '1.1rem' }}>
-                            {[p.neighborhood, p.city, p.state].filter(Boolean).join(' • ')}
-                            {p.cep && <span style={{ marginLeft: '6px', color: '#94a3b8', fontFamily: 'monospace' }}>CEP {p.cep}</span>}
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ color: '#0f172a', fontWeight: 800, fontSize: '0.9rem', lineHeight: 1.25 }}>
+                              {p.name}
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginTop: '0.25rem', flexWrap: 'wrap' }}>
+                              <span style={{
+                                background: `${typeColors[pType]}14`,
+                                color: typeColors[pType],
+                                padding: '1px 6px',
+                                borderRadius: '6px',
+                                fontSize: '0.66rem',
+                                fontWeight: 800,
+                                textTransform: 'uppercase'
+                              }}>
+                                {typeLabels[pType]}
+                              </span>
+                              <span style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.25rem',
+                                fontSize: '0.68rem',
+                                fontWeight: 800,
+                                color: isActive ? '#059669' : '#dc2626'
+                              }}>
+                                <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: isActive ? '#10b981' : '#ef4444' }} />
+                                {isActive ? 'Ativo' : 'Inativo'}
+                              </span>
+                              {p.email && (
+                                <span style={{ color: '#64748b', fontSize: '0.73rem', fontWeight: 500 }}>
+                                  • {p.email}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
-                      ) : (
-                        <span style={{ color: '#94a3b8', fontSize: '0.8rem', fontStyle: 'italic' }}>Não informado</span>
-                      )}
-                    </td>
+                      </td>
 
-                    <td style={{ padding: '1.25rem 1.5rem', whiteSpace: 'nowrap' }}>
-                      {p.pix_key ? (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                          <span style={{ 
-                            fontFamily: 'monospace', 
-                            fontWeight: 800, 
-                            color: '#0f172a', 
-                            fontSize: '0.8rem', 
-                            background: '#f8fafc', 
-                            border: '1px solid #e2e8f0', 
-                            padding: '3px 8px', 
-                            borderRadius: '6px' 
-                          }}>
-                            {p.pix_key}
+                      {/* Coluna 2: CPF & Telefone/WhatsApp */}
+                      <td style={{ padding: '0.9rem 1rem', borderBottom: '1px solid #f1f5f9', whiteSpace: 'nowrap' }}>
+                        <div style={{ color: '#0f172a', fontWeight: 700, fontSize: '0.84rem', fontFamily: 'monospace' }}>
+                          {p.cpf || <span style={{ color: '#94a3b8', fontFamily: 'inherit', fontWeight: 500 }}>CPF não informado</span>}
+                        </div>
+                        <div style={{ marginTop: '0.2rem' }}>
+                          {p.phone ? (
+                            waUrl ? (
+                              <a
+                                href={waUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', color: '#059669', fontSize: '0.78rem', fontWeight: 700, textDecoration: 'none' }}
+                                title="Abrir conversa no WhatsApp"
+                              >
+                                <MessageCircle size={13} /> {p.phone}
+                              </a>
+                            ) : (
+                              <span style={{ color: '#64748b', fontSize: '0.78rem', fontWeight: 600 }}>{p.phone}</span>
+                            )
+                          ) : (
+                            <span style={{ color: '#94a3b8', fontSize: '0.76rem' }}>Sem telefone</span>
+                          )}
+                        </div>
+                      </td>
+
+                      {/* Coluna 3: Localização (sem ícone órfão) */}
+                      <td style={{ padding: '0.9rem 1rem', borderBottom: '1px solid #f1f5f9', maxWidth: '260px' }}>
+                        {renderAddressBlock(p)}
+                      </td>
+
+                      {/* Coluna 4: Chave PIX com cópia rápida */}
+                      <td style={{ padding: '0.9rem 1rem', borderBottom: '1px solid #f1f5f9', whiteSpace: 'nowrap' }}>
+                        {p.pix_key ? (
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', background: '#f0fdf4', border: '1px solid #bbf7d0', padding: '0.3rem 0.5rem 0.3rem 0.65rem', borderRadius: '9px' }}>
+                            <QrCode size={13} color="#15803d" />
+                            <span style={{ fontFamily: 'monospace', fontWeight: 800, color: '#14532d', fontSize: '0.79rem', maxWidth: '175px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {p.pix_key}
+                            </span>
+                            <button
+                              type="button"
+                              title="Copiar Chave PIX"
+                              onClick={() => copyToClipboard(p.pix_key || '', p.id)}
+                              style={{
+                                background: copiedPixId === p.id ? '#15803d' : '#ffffff',
+                                border: '1px solid #86efac',
+                                borderRadius: '6px',
+                                cursor: 'pointer',
+                                color: copiedPixId === p.id ? '#ffffff' : '#15803d',
+                                padding: '0.2rem 0.4rem',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.2rem',
+                                fontSize: '0.68rem',
+                                fontWeight: 800
+                              }}
+                            >
+                              {copiedPixId === p.id ? <><Check size={12} /> OK</> : <Copy size={12} />}
+                            </button>
+                          </div>
+                        ) : (
+                          <span style={{ color: '#dc2626', fontSize: '0.74rem', fontWeight: 800, background: '#fef2f2', border: '1px solid #fecaca', padding: '3px 8px', borderRadius: '7px' }}>
+                            Pendente
                           </span>
-                          <button
+                        )}
+                      </td>
+
+                      {/* Coluna 5: Ações sempre visíveis */}
+                      <td style={{ padding: '0.9rem 1rem', borderBottom: '1px solid #f1f5f9', whiteSpace: 'nowrap', textAlign: 'right' }}>
+                        <div style={{ display: 'inline-flex', gap: '0.4rem', alignItems: 'center' }}>
+                          <button 
                             type="button"
-                            title="Copiar Chave PIX"
-                            onClick={() => copyToClipboard(p.pix_key || '', p.id)}
-                            style={{ 
-                              background: 'none', 
-                              border: 'none', 
-                              cursor: 'pointer', 
-                              color: copiedPixId === p.id ? '#059669' : '#94a3b8', 
-                              padding: '3px',
-                              display: 'flex',
-                              alignItems: 'center'
+                            onClick={() => handleEdit(p)}
+                            title="Editar cadastro"
+                            style={{
+                              background: '#f8fafc',
+                              border: '1px solid #cbd5e1',
+                              color: '#0f172a',
+                              padding: '0.42rem 0.72rem',
+                              borderRadius: '9px',
+                              cursor: 'pointer',
+                              fontSize: '0.76rem',
+                              fontWeight: 800,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.35rem',
+                              transition: 'all 0.15s'
                             }}
                           >
-                            {copiedPixId === p.id ? <Check size={16} color="#059669" /> : <Copy size={16} />}
+                            <Edit2 size={13} color="#d97706" /> Editar
                           </button>
+                          {(isSuperAdmin || canDeleteRecords) && (
+                            <button 
+                              type="button"
+                              onClick={() => handleDelete(p.id)}
+                              title="Excluir cadastro"
+                              style={{
+                                background: '#fff5f5',
+                                border: '1px solid #fecaca',
+                                color: '#dc2626',
+                                padding: '0.45rem',
+                                borderRadius: '9px',
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                transition: 'all 0.15s'
+                              }}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
                         </div>
-                      ) : (
-                        <span style={{ color: '#dc2626', fontSize: '0.75rem', fontWeight: 700, background: '#fef2f2', padding: '2px 6px', borderRadius: '4px' }}>
-                          Pendente
-                        </span>
-                      )}
-                    </td>
-                    <td style={{ padding: '1.25rem 1.5rem', whiteSpace: 'nowrap' }}>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: p.status === 'active' ? '#059669' : '#ef4444', fontSize: '0.85rem', fontWeight: 700 }}>
-                        <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: p.status === 'active' ? '#059669' : '#ef4444' }}></span>
-                        {p.status === 'active' ? 'ATIVO' : 'INATIVO'}
-                      </span>
-                    </td>
-                    <td style={{ padding: '1.25rem 1.5rem', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'flex', gap: '0.5rem' }}>
-                        <button 
-                          onClick={() => handleEdit(p)}
-                          title="Editar e Auditoria"
-                          style={{ background: '#f8fafc', border: '1px solid #e2e8f0', color: '#64748b', padding: '0.5rem', borderRadius: '10px', cursor: 'pointer', transition: 'all 0.2s' }}
-                        >
-                          <Edit2 size={16} />
-                        </button>
-                        {(isSuperAdmin || canDeleteRecords) && (
-                          <button 
-                            onClick={() => handleDelete(p.id)}
-                            title="Excluir"
-                            style={{ background: '#fff', border: '1px solid #fee2e2', color: '#ef4444', padding: '0.5rem', borderRadius: '10px', cursor: 'pointer', transition: 'all 0.2s' }}
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* MODAL RESPONSIVO: DESKTOP HORIZONTAL (2 COLUNAS) & MOBILE NATIVO */}
       {showForm && (

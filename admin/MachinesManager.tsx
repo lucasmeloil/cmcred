@@ -24,7 +24,7 @@ import {
   Percent
 } from 'lucide-react';
 import { useAuth } from './AuthContext';
-import { getCustomCardFlags, type CardFlagOption } from '../lib/rates';
+import { getCustomCardFlags, DEBIT_RATE_KEY, DEFAULT_MACHINE_DEBIT_MDR, type CardFlagOption } from '../lib/rates';
 import type { Bank } from './types';
 import { RateInput } from './RateInput';
 import { useRealtimeSync } from '../lib/useRealtimeSync';
@@ -35,19 +35,22 @@ const CACHE_KEY_MACHINES = 'cmcred_cache_machines_list';
 const CACHE_KEY_BANKS = 'cmcred_cache_banks_list';
 
 // Baseline de custo MDR padrão de mercado para adquirentes (Stone, PagBank, Cielo, etc.)
-// 100% ajustável pelo administrador
-export const DEFAULT_MACHINE_MDR_RATES: Record<string, Record<number, number>> = {
+// 100% ajustável pelo administrador (inclui 1x Débito + Crédito 1x a 18x)
+export const DEFAULT_MACHINE_MDR_RATES: Record<string, Record<number | string, number>> = {
   "VISA_MASTER": {
+    [DEBIT_RATE_KEY]: 0.99,
     1: 1.20, 2: 1.80, 3: 2.10, 4: 2.40, 5: 2.70, 6: 3.00,
     7: 3.30, 8: 3.60, 9: 3.90, 10: 4.20, 11: 4.50,
     12: 4.80, 13: 5.10, 14: 5.40, 15: 5.70, 16: 6.00, 17: 6.20, 18: 6.50
   },
   "BANESE/ELO": {
+    [DEBIT_RATE_KEY]: 1.39,
     1: 1.80, 2: 2.40, 3: 2.80, 4: 3.10, 5: 3.50, 6: 3.90,
     7: 4.20, 8: 4.60, 9: 4.90, 10: 5.30, 11: 5.60,
     12: 6.00, 13: 6.30, 14: 6.70, 15: 7.00, 16: 7.30, 17: 7.60, 18: 8.00
   },
   "AMEX": {
+    [DEBIT_RATE_KEY]: 1.49,
     1: 1.90, 2: 2.50, 3: 2.90, 4: 3.20, 5: 3.60, 6: 4.00,
     7: 4.30, 8: 4.70, 9: 5.00, 10: 5.40, 11: 5.70,
     12: 6.10, 13: 6.40, 14: 6.80, 15: 7.10, 16: 7.40, 17: 7.70, 18: 8.10
@@ -62,7 +65,7 @@ interface MachineModel {
   fee_percentage?: number;
   liquidation_days?: number;
   installment_fees?: Record<string, any>;
-  card_rates?: Record<string, Record<number, number>>;
+  card_rates?: Record<string, Record<number | string, number>>;
   created_at?: string;
 }
 
@@ -92,7 +95,7 @@ const MachinesManager: React.FC = () => {
     fee_percentage: '',
     liquidation_days: '1',
     fixed_fee: '0.00',
-    rates_by_flag: JSON.parse(JSON.stringify(DEFAULT_MACHINE_MDR_RATES)) as Record<string, Record<number, number>>
+    rates_by_flag: JSON.parse(JSON.stringify(DEFAULT_MACHINE_MDR_RATES)) as Record<string, Record<number | string, number>>
   });
 
   // Ferramenta de Preenchimento em Lote
@@ -101,7 +104,7 @@ const MachinesManager: React.FC = () => {
 
   // Testador de Cálculo em Tempo Real no Cadastro
   const [testAmount, setTestAmount] = useState<number>(1000);
-  const [testInstallments, setTestInstallments] = useState<number>(10);
+  const [testInstallments, setTestInstallments] = useState<number | string>(10);
   const [testFlag, setTestFlag] = useState<string>('VISA_MASTER');
 
   const [newBankName, setNewBankName] = useState('');
@@ -168,9 +171,9 @@ const MachinesManager: React.FC = () => {
 
   // Zerar todas as taxas para preenchimento manual livre
   const handleZeroRates = () => {
-    const zeroObj: Record<string, Record<number, number>> = {};
+    const zeroObj: Record<string, Record<number | string, number>> = {};
     flags.forEach(f => {
-      zeroObj[f.key] = {};
+      zeroObj[f.key] = { [DEBIT_RATE_KEY]: 0 };
       for (let i = 1; i <= 18; i++) {
         zeroObj[f.key][i] = 0;
       }
@@ -182,13 +185,14 @@ const MachinesManager: React.FC = () => {
     addNotification('Todas as taxas foram zeradas. Preencha os campos como desejar.', 'info');
   };
 
-  // Preencher em lote na bandeira ativa
+  // Preencher em lote na bandeira ativa (preserva a taxa de 1x Débito já configurada)
   const handleApplyBatchRates = () => {
     const start = parseFloat(batchInitialRate.replace(',', '.')) || 0;
     const step = parseFloat(batchStepRate.replace(',', '.')) || 0;
 
     setFormData(prev => {
-      const updatedFlagRates: Record<number, number> = {};
+      const existingDebit = prev.rates_by_flag[activeFlagTab]?.[DEBIT_RATE_KEY] ?? DEFAULT_MACHINE_DEBIT_MDR[activeFlagTab] ?? 0.99;
+      const updatedFlagRates: Record<number | string, number> = { [DEBIT_RATE_KEY]: existingDebit };
       for (let i = 1; i <= 18; i++) {
         updatedFlagRates[i] = Number((start + (i - 1) * step).toFixed(2));
       }
@@ -200,11 +204,11 @@ const MachinesManager: React.FC = () => {
         }
       };
     });
-    addNotification(`Escalonamento aplicado na bandeira ${activeFlagTab}!`, 'sucesso');
+    addNotification(`Escalonamento aplicado na bandeira ${activeFlagTab} (1x Débito preservado)!`, 'sucesso');
   };
 
-  // Alterar taxa individual na modal com precisão decimal
-  const handleRateChange = (flagKey: string, installment: number, value: number | string) => {
+  // Alterar taxa individual na modal com precisão decimal (1x Débito ou 1x a 18x Crédito)
+  const handleRateChange = (flagKey: string, installment: number | string, value: number | string) => {
     const num = typeof value === 'number' ? value : parseFloat(String(value).replace(',', '.'));
     const cleanVal = isNaN(num) ? 0 : Number(Math.max(0, num).toFixed(2));
 
@@ -234,11 +238,13 @@ const MachinesManager: React.FC = () => {
       const feePercentVal = parseFloat(formData.fee_percentage.replace(',', '.')) || null;
       const fixedFeeVal = parseFloat(formData.fixed_fee.replace(',', '.')) || 0;
 
-      // Normaliza as taxas para garantir precisão decimal de 1 a 18 e formato JSONB impecável
+      // Normaliza as taxas para garantir precisão decimal de 1x Débito e 1x a 18x Crédito
       const cleanRatesByFlag: Record<string, Record<string, number>> = {};
       flags.forEach(f => {
         cleanRatesByFlag[f.key] = {};
         const sourceMap = formData.rates_by_flag[f.key] || {};
+        const rawDebit = sourceMap[DEBIT_RATE_KEY] ?? DEFAULT_MACHINE_DEBIT_MDR[f.key] ?? 0.99;
+        cleanRatesByFlag[f.key][DEBIT_RATE_KEY] = Number(Number(rawDebit).toFixed(2));
         for (let i = 1; i <= 18; i++) {
           const raw = sourceMap[i] ?? (sourceMap as any)[String(i)] ?? 0;
           cleanRatesByFlag[f.key][String(i)] = Number(Number(raw).toFixed(2));
@@ -311,7 +317,7 @@ const MachinesManager: React.FC = () => {
     setEditingId(m.id);
     
     // Tenta carregar as taxas da máquina ou usar as padrão de adquirente
-    let machineRates: Record<string, Record<number, number>> = JSON.parse(JSON.stringify(DEFAULT_MACHINE_MDR_RATES));
+    let machineRates: Record<string, Record<number | string, number>> = JSON.parse(JSON.stringify(DEFAULT_MACHINE_MDR_RATES));
     const src = m.installment_fees?.rates_by_flag || m.card_rates || m.installment_fees;
 
     if (src && typeof src === 'object') {
@@ -319,12 +325,14 @@ const MachinesManager: React.FC = () => {
         const flagSrc = src[f.key] || src[f.key.toUpperCase()] || src[f.name];
         if (flagSrc && typeof flagSrc === 'object') {
           machineRates[f.key] = {};
+          const debitVal = flagSrc[DEBIT_RATE_KEY] ?? flagSrc['0'] ?? DEFAULT_MACHINE_DEBIT_MDR[f.key] ?? 0.99;
+          machineRates[f.key][DEBIT_RATE_KEY] = Number(Number(debitVal).toFixed(2));
           for (let i = 1; i <= 18; i++) {
             const val = flagSrc[i] ?? flagSrc[String(i)] ?? flagSrc[`${i}x`] ?? DEFAULT_MACHINE_MDR_RATES[f.key]?.[i] ?? 0;
             machineRates[f.key][i] = Number(Number(val).toFixed(2));
           }
         } else if (!machineRates[f.key]) {
-          machineRates[f.key] = {};
+          machineRates[f.key] = { [DEBIT_RATE_KEY]: DEFAULT_MACHINE_DEBIT_MDR[f.key] ?? 0.99 };
           for (let i = 1; i <= 18; i++) {
             machineRates[f.key][i] = DEFAULT_MACHINE_MDR_RATES['VISA_MASTER']?.[i] ?? 0;
           }
@@ -345,9 +353,11 @@ const MachinesManager: React.FC = () => {
 
   const openNewMachine = () => {
     setEditingId(null);
-    const initialRates: Record<string, Record<number, number>> = {};
+    const initialRates: Record<string, Record<number | string, number>> = {};
     flags.forEach(f => {
-      initialRates[f.key] = {};
+      initialRates[f.key] = {
+        [DEBIT_RATE_KEY]: DEFAULT_MACHINE_MDR_RATES[f.key]?.[DEBIT_RATE_KEY] ?? DEFAULT_MACHINE_DEBIT_MDR[f.key] ?? 0.99
+      };
       for (let i = 1; i <= 18; i++) {
         initialRates[f.key][i] = DEFAULT_MACHINE_MDR_RATES[f.key]?.[i] ?? DEFAULT_MACHINE_MDR_RATES['VISA_MASTER']?.[i] ?? 0;
       }
@@ -1004,8 +1014,55 @@ const MachinesManager: React.FC = () => {
                   </button>
                 </div>
 
-                {/* Grid 1x a 18x editável */}
+                {/* Grid 1x Débito + 1x a 18x Crédito editável */}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: '0.75rem' }}>
+                  {/* Card Destacado: 1x Débito */}
+                  {(() => {
+                    const debitRate = formData.rates_by_flag[activeFlagTab]?.[DEBIT_RATE_KEY] ?? DEFAULT_MACHINE_DEBIT_MDR[activeFlagTab] ?? 0.99;
+                    return (
+                      <div
+                        key={DEBIT_RATE_KEY}
+                        style={{
+                          background: 'linear-gradient(180deg, #eff6ff 0%, #ffffff 100%)',
+                          border: '2px solid #3b82f6',
+                          borderRadius: '14px',
+                          padding: '0.6rem',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          gap: '0.3rem',
+                          boxShadow: '0 3px 10px rgba(37,99,235,0.12)'
+                        }}
+                      >
+                        <span style={{ color: '#1d4ed8', fontWeight: 900, fontSize: '0.82rem' }}>1x Débito</span>
+                        <div style={{ position: 'relative', width: '100%' }}>
+                          <RateInput
+                            key={`${activeFlagTab}-${DEBIT_RATE_KEY}`}
+                            value={debitRate}
+                            onChange={newVal => handleRateChange(activeFlagTab, DEBIT_RATE_KEY, newVal)}
+                            style={{
+                              width: '100%',
+                              padding: '0.5rem 0.3rem',
+                              background: '#ffffff',
+                              border: '1px solid #93c5fd',
+                              borderRadius: '8px',
+                              textAlign: 'center',
+                              fontSize: '0.85rem',
+                              fontWeight: 900,
+                              color: '#1e3a8a',
+                              outline: 'none',
+                              boxSizing: 'border-box'
+                            }}
+                            placeholder="0,00"
+                          />
+                          <span style={{ position: 'absolute', right: '4px', top: '50%', transform: 'translateY(-50%)', color: '#3b82f6', fontSize: '0.75rem', fontWeight: 800, pointerEvents: 'none' }}>
+                            %
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   {Array.from({ length: 18 }, (_, i) => i + 1).map(n => {
                     const currentRate = formData.rates_by_flag[activeFlagTab]?.[n] ?? 0;
                     return (
@@ -1079,12 +1136,13 @@ const MachinesManager: React.FC = () => {
                   </div>
 
                   <div>
-                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', marginBottom: '0.2rem' }}>Parcelas (1x a 18x)</label>
+                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', marginBottom: '0.2rem' }}>Modalidade / Parcelas</label>
                     <select
                       value={testInstallments}
-                      onChange={e => setTestInstallments(Number(e.target.value))}
+                      onChange={e => setTestInstallments(e.target.value === DEBIT_RATE_KEY ? DEBIT_RATE_KEY : Number(e.target.value))}
                       style={{ ...inputStyle, padding: '0.5rem 0.8rem', fontSize: '0.9rem' }}
                     >
+                      <option value={DEBIT_RATE_KEY}>1x Débito</option>
                       {Array.from({ length: 18 }, (_, i) => i + 1).map(n => (
                         <option key={n} value={n}>{n}x</option>
                       ))}

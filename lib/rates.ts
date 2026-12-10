@@ -8,6 +8,27 @@ import { supabase } from './supabase';
 import { supabaseAdmin } from './supabaseAdmin';
 
 export type RateTableType = 'tabela_1' | 'tabela_2' | (string & {});
+export const DEBIT_RATE_KEY = 'debito' as const;
+export type InstallmentKey = number | typeof DEBIT_RATE_KEY;
+
+// Taxas padrão iniciais de 1x Débito (100% editáveis pelo Admin no Editor de Taxas)
+export const DEFAULT_DEBIT_RATES_T1: Record<string, number> = {
+  "VISA_MASTER": 3.50,
+  "BANESE/ELO": 4.00,
+  "AMEX": 4.00,
+};
+
+export const DEFAULT_DEBIT_RATES_T2: Record<string, number> = {
+  "VISA_MASTER": 2.99,
+  "BANESE/ELO": 3.50,
+  "AMEX": 3.50,
+};
+
+export const DEFAULT_MACHINE_DEBIT_MDR: Record<string, number> = {
+  "VISA_MASTER": 0.99,
+  "BANESE/ELO": 1.39,
+  "AMEX": 1.49,
+};
 
 function dispatchRatesEvents(detail: any) {
   if (typeof window !== 'undefined') {
@@ -28,40 +49,46 @@ export const TABLE_OPTIONS: { id: RateTableType; name: string; description: stri
   { id: 'tabela_2', name: 'Tabela 2 (Reduzida / Flex)', description: 'Taxas reduzidas (5,50% a 18,50%)' }
 ];
 
-// TABELA 1 (HTML 1 - Padrão: 7.00% a 19.99%)
-export const TABELA_1_RATES: Record<string, Record<number, number>> = {
+// TABELA 1 (HTML 1 - Padrão: 7.00% a 19.99% + 1x Débito)
+export const TABELA_1_RATES: Record<string, Record<number | string, number>> = {
   "VISA_MASTER": {
+    debito: 3.50,
     1: 7.00, 2: 8.25, 3: 8.75, 4: 9.50, 5: 9.99, 6: 10.75,
     7: 11.25, 8: 11.75, 9: 12.25, 10: 12.99, 11: 13.75,
     12: 14.49, 13: 16.50, 14: 17.00, 15: 17.49, 16: 18.00, 17: 19.00, 18: 19.99
   },
   "BANESE/ELO": {
+    debito: 4.00,
     1: 8.00, 2: 9.00, 3: 10.00, 4: 10.50, 5: 11.50, 6: 12.50,
     7: 13.00, 8: 14.00, 9: 14.50, 10: 14.99, 11: 15.75,
     12: 16.75, 13: 17.50, 14: 17.75, 15: 22.50, 16: 21.00, 17: 21.50, 18: 24.75
   },
   "AMEX": {
+    debito: 4.00,
     1: 8.00, 2: 9.00, 3: 10.00, 4: 10.50, 5: 11.50, 6: 12.50,
     7: 13.00, 8: 14.00, 9: 14.50, 10: 14.99, 11: 15.75,
     12: 16.75, 13: 17.50, 14: 17.75, 15: 22.50, 16: 21.00, 17: 21.50, 18: 24.75
   }
 };
 
-// TABELA 2 (HTML 2 - Reduzida / Flex: 5.50% a 18.50%)
-export const TABELA_2_RATES: Record<string, Record<number, number>> = {
+// TABELA 2 (HTML 2 - Reduzida / Flex: 5.50% a 18.50% + 1x Débito)
+export const TABELA_2_RATES: Record<string, Record<number | string, number>> = {
   "VISA_MASTER": {
+    debito: 2.99,
     1: 5.50, 2: 6.00, 3: 7.00, 4: 8.00, 5: 8.50, 6: 9.00,
     7: 9.50, 8: 10.00, 9: 10.50, 10: 11.00, 11: 13.00,
     12: 13.00, 13: 14.00, 14: 16.00, 15: 17.00,
     16: 18.50, 17: 18.50, 18: 18.50
   },
   "BANESE/ELO": {
+    debito: 3.50,
     1: 6.50, 2: 7.50, 3: 8.50, 4: 9.00, 5: 10.50, 6: 11.00,
     7: 11.50, 8: 11.50, 9: 12.50, 10: 13.00, 11: 13.50,
     12: 15.00, 13: 15.50, 14: 16.50, 15: 17.00,
     16: 20.00, 17: 20.00, 18: 21.00
   },
   "AMEX": {
+    debito: 3.50,
     1: 6.00, 2: 7.00, 3: 8.00, 4: 9.00, 5: 10.00, 6: 10.00,
     7: 11.00, 8: 11.50, 9: 12.00, 10: 12.50, 11: 13.00,
     12: 14.00, 13: 15.00, 14: 16.00, 15: 17.00,
@@ -90,12 +117,12 @@ const LOCAL_STORAGE_RATES_T2_KEY = 'cmcred_custom_rates_t2_v3';
 const LOCAL_STORAGE_FLAGS_KEY = 'cmcred_custom_flags_v3';
 
 // Memória local em runtime
-let memoryRatesT1: Record<string, Record<number, number>> | null = null;
-let memoryRatesT2: Record<string, Record<number, number>> | null = null;
+let memoryRatesT1: Record<string, Record<number | string, number>> | null = null;
+let memoryRatesT2: Record<string, Record<number | string, number>> | null = null;
 let memoryFlags: CardFlagOption[] | null = null;
 
 // Ler taxas armazenadas (Cache + Inicial)
-export function getCustomCardRates(tableType: RateTableType = 'tabela_1'): Record<string, Record<number, number>> {
+export function getCustomCardRates(tableType: RateTableType = 'tabela_1'): Record<string, Record<number | string, number>> {
   const isT1 = tableType === 'tabela_1';
   if (isT1 && memoryRatesT1) return memoryRatesT1;
   if (!isT1 && memoryRatesT2) return memoryRatesT2;
@@ -148,8 +175,8 @@ export function getCustomCardFlags(): CardFlagOption[] {
 
 // Variáveis de controle de deduplicação e cache
 let inFlightRatesPromise: Promise<{
-  ratesT1: Record<string, Record<number, number>>;
-  ratesT2: Record<string, Record<number, number>>;
+  ratesT1: Record<string, Record<number | string, number>>;
+  ratesT2: Record<string, Record<number | string, number>>;
   flags: CardFlagOption[];
 }> | null = null;
 let lastRatesFetchTime = 0;
@@ -157,8 +184,8 @@ const RATES_CACHE_TTL_MS = 30000; // 30 segundos de cache para leituras repetida
 
 // 1. GET: Buscar todas as taxas e bandeiras do banco de dados com máxima resiliência
 export async function fetchRatesFromDatabase(forceRefresh = false): Promise<{
-  ratesT1: Record<string, Record<number, number>>;
-  ratesT2: Record<string, Record<number, number>>;
+  ratesT1: Record<string, Record<number | string, number>>;
+  ratesT2: Record<string, Record<number | string, number>>;
   flags: CardFlagOption[];
 }> {
   // Se não for forçado e já houver uma requisição em andamento, reaproveita a mesma Promise (deduplicação)
@@ -209,14 +236,14 @@ export async function fetchRatesFromDatabase(forceRefresh = false): Promise<{
       }
 
       if (data && data.length > 0) {
-        const fetchedRatesT1: Record<string, Record<number, number>> = {};
-        const fetchedRatesT2: Record<string, Record<number, number>> = {};
+        const fetchedRatesT1: Record<string, Record<number | string, number>> = {};
+        const fetchedRatesT2: Record<string, Record<number | string, number>> = {};
         const fetchedFlags: CardFlagOption[] = [];
 
         data.forEach((row: any) => {
           const key = row.id;
-          const ratesObj1: Record<number, number> = {};
-          const ratesObj2: Record<number, number> = {};
+          const ratesObj1: Record<number | string, number> = {};
+          const ratesObj2: Record<number | string, number> = {};
 
           // Extração flexível e robusta de T1 e T2
           let rawT1: any = null;
@@ -255,6 +282,12 @@ export async function fetchRatesFromDatabase(forceRefresh = false): Promise<{
             ratesObj1[i] = Number(Number(val1).toFixed(2));
             ratesObj2[i] = Number(Number(val2).toFixed(2));
           }
+
+          // Taxa de 1x Débito (salva como chave "debito" sem interferir em 1x..18x Crédito)
+          const debitVal1 = rawT1[DEBIT_RATE_KEY] ?? TABELA_1_RATES[key]?.[DEBIT_RATE_KEY] ?? DEFAULT_DEBIT_RATES_T1[key] ?? 3.50;
+          const debitVal2 = rawT2[DEBIT_RATE_KEY] ?? TABELA_2_RATES[key]?.[DEBIT_RATE_KEY] ?? DEFAULT_DEBIT_RATES_T2[key] ?? 2.99;
+          ratesObj1[DEBIT_RATE_KEY] = Number(Number(debitVal1).toFixed(2));
+          ratesObj2[DEBIT_RATE_KEY] = Number(Number(debitVal2).toFixed(2));
 
           fetchedRatesT1[key] = ratesObj1;
           fetchedRatesT2[key] = ratesObj2;
@@ -299,21 +332,38 @@ export async function fetchRatesFromDatabase(forceRefresh = false): Promise<{
 }
 
 
+function normalizeFlagRateMap(
+  source: Record<number | string, number> | undefined,
+  fallback: Record<number | string, number> | undefined,
+  defaultDebit: number
+): Record<string, number> {
+  const normalized: Record<string, number> = {};
+  const rawDebit = source?.[DEBIT_RATE_KEY] ?? fallback?.[DEBIT_RATE_KEY] ?? defaultDebit;
+  normalized[DEBIT_RATE_KEY] = Number(Number(rawDebit).toFixed(2));
+  for (let i = 1; i <= 18; i++) {
+    const rawVal = source?.[i] ?? source?.[String(i)] ?? fallback?.[i] ?? fallback?.[String(i)] ?? 0;
+    normalized[String(i)] = Number(Number(rawVal).toFixed(2));
+  }
+  return normalized;
+}
+
 // 2. POST / PUT: Salvar/Atualizar uma bandeira e suas taxas no banco de dados
 export async function saveRateToDatabase(
   flagKey: string,
   name: string,
   icon: string,
   color: string,
-  installmentRates: Record<number, number>,
+  installmentRates: Record<number | string, number>,
   tableType: RateTableType = 'tabela_1'
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const isT1 = tableType === 'tabela_1';
 
-    // Obter as taxas atuais da outra tabela para preservar ambas juntas
-    const currentRatesT1 = isT1 ? installmentRates : (memoryRatesT1?.[flagKey] || getCustomCardRates('tabela_1')[flagKey] || TABELA_1_RATES[flagKey] || {});
-    const currentRatesT2 = !isT1 ? installmentRates : (memoryRatesT2?.[flagKey] || getCustomCardRates('tabela_2')[flagKey] || TABELA_2_RATES[flagKey] || {});
+    // Obter as taxas atuais da outra tabela para preservar ambas juntas (garantindo chave 'debito' + 1..18)
+    const rawRatesT1 = isT1 ? installmentRates : (memoryRatesT1?.[flagKey] || getCustomCardRates('tabela_1')[flagKey] || TABELA_1_RATES[flagKey] || {});
+    const rawRatesT2 = !isT1 ? installmentRates : (memoryRatesT2?.[flagKey] || getCustomCardRates('tabela_2')[flagKey] || TABELA_2_RATES[flagKey] || {});
+    const currentRatesT1 = normalizeFlagRateMap(rawRatesT1, TABELA_1_RATES[flagKey], DEFAULT_DEBIT_RATES_T1[flagKey] ?? 3.50);
+    const currentRatesT2 = normalizeFlagRateMap(rawRatesT2, TABELA_2_RATES[flagKey], DEFAULT_DEBIT_RATES_T2[flagKey] ?? 2.99);
 
     const payload: any = {
       id: flagKey,
@@ -387,7 +437,7 @@ export async function saveRateToDatabase(
 
 // 3. POST / BULK SAVE: Salvar todas as taxas e bandeiras no banco de dados
 export async function saveAllRatesToDatabase(
-  rates: Record<string, Record<number, number>>,
+  rates: Record<string, Record<number | string, number>>,
   flags: CardFlagOption[],
   tableType: RateTableType = 'tabela_1'
 ): Promise<{ success: boolean; error?: string }> {
@@ -401,13 +451,16 @@ export async function saveAllRatesToDatabase(
     }
 
     const rows = flags.map(f => {
-      const t1Rates = isT1
+      const rawT1 = isT1
         ? (rates[f.key] || memoryRatesT1?.[f.key] || TABELA_1_RATES[f.key] || {})
         : (otherRates?.[f.key] || memoryRatesT1?.[f.key] || TABELA_1_RATES[f.key] || {});
 
-      const t2Rates = !isT1
+      const rawT2 = !isT1
         ? (rates[f.key] || memoryRatesT2?.[f.key] || TABELA_2_RATES[f.key] || {})
         : (otherRates?.[f.key] || memoryRatesT2?.[f.key] || TABELA_2_RATES[f.key] || {});
+
+      const t1Rates = normalizeFlagRateMap(rawT1, TABELA_1_RATES[f.key], DEFAULT_DEBIT_RATES_T1[f.key] ?? 3.50);
+      const t2Rates = normalizeFlagRateMap(rawT2, TABELA_2_RATES[f.key], DEFAULT_DEBIT_RATES_T2[f.key] ?? 2.99);
 
       return {
         id: f.key,
@@ -580,7 +633,7 @@ export async function resetAllRatesInDatabase(tableType?: RateTableType): Promis
 }
 
 // Salvar localmente
-export function saveCustomCardRates(newRates: Record<string, Record<number, number>>, tableType: RateTableType = 'tabela_1') {
+export function saveCustomCardRates(newRates: Record<string, Record<number | string, number>>, tableType: RateTableType = 'tabela_1') {
   if (tableType === 'tabela_1') {
     memoryRatesT1 = newRates;
     localStorage.setItem(LOCAL_STORAGE_RATES_T1_KEY, JSON.stringify(newRates));
@@ -592,7 +645,7 @@ export function saveCustomCardRates(newRates: Record<string, Record<number, numb
 }
 
 // Restaurar taxas padrão
-export function resetCustomCardRates(tableType: RateTableType = 'tabela_1'): Record<string, Record<number, number>> {
+export function resetCustomCardRates(tableType: RateTableType = 'tabela_1'): Record<string, Record<number | string, number>> {
   const defaultData = tableType === 'tabela_1' ? TABELA_1_RATES : TABELA_2_RATES;
   const defaults = JSON.parse(JSON.stringify(defaultData));
   if (tableType === 'tabela_1') {
@@ -620,10 +673,11 @@ export function getFlagRateKey(flagIdOrName?: string): string {
 
 export function getRateForFlagAndInstallment(
   flagKey: string,
-  installment: number,
+  installment: InstallmentKey,
   tableType: RateTableType = 'tabela_1',
   customTablesList?: NovaTabelaTaxasResultado[]
 ): number {
+  const isDebitQuery = installment === DEBIT_RATE_KEY;
   if (tableType !== 'tabela_1' && tableType !== 'tabela_2') {
     const list = customTablesList && customTablesList.length > 0 ? customTablesList : memoryCustomTables;
     const target = list.find(t => t.id === tableType || t.nomeTabela.toLowerCase() === String(tableType).toLowerCase());
@@ -662,7 +716,7 @@ export function getRateForFlagAndInstallment(
           }
         }
       }
-      // 4. Estrutura plana direta legada (ex: { 1: 7.1, 2: 8.25 })
+      // 4. Estrutura plana direta legada (ex: { 1: 7.1, 2: 8.25, debito: 3.5 })
       const flatVal = (rates as any)[installment] ?? (rates as any)[String(installment)];
       if (flatVal !== undefined && flatVal !== null) {
         return Number(flatVal);
@@ -680,7 +734,14 @@ export function getRateForFlagAndInstallment(
   const currentRates = getCustomCardRates(tableType as any);
   const fallbackRates = tableType === 'tabela_1' ? TABELA_1_RATES : TABELA_2_RATES;
   const flagRates = currentRates[normKey] || currentRates['VISA_MASTER'] || fallbackRates['VISA_MASTER'];
-  return flagRates?.[installment] ?? 0;
+  const resolved = flagRates?.[installment] ?? fallbackRates[normKey]?.[installment];
+  if (resolved !== undefined && resolved !== null) return Number(resolved);
+  if (isDebitQuery) {
+    return tableType === 'tabela_2'
+      ? (DEFAULT_DEBIT_RATES_T2[normKey] ?? 2.99)
+      : (DEFAULT_DEBIT_RATES_T1[normKey] ?? 3.50);
+  }
+  return 0;
 }
 
 export interface SimulationCalculationResult {
@@ -699,7 +760,8 @@ export function calculateLoanSimulation({
   bandeiraCartao,
   tableType = 'tabela_1',
   customTaxa,
-  customTablesList
+  customTablesList,
+  isDebit = false
 }: {
   valorDesejado: number;
   parcelas: number;
@@ -708,13 +770,14 @@ export function calculateLoanSimulation({
   tableType?: RateTableType;
   customTaxa?: number;
   customTablesList?: NovaTabelaTaxasResultado[];
+  isDebit?: boolean;
 }): SimulationCalculationResult {
-  const nParcelas = Math.min(18, Math.max(1, Number(parcelas) || 1));
+  const nParcelas = isDebit ? 1 : Math.min(18, Math.max(1, Number(parcelas) || 1));
   const nValorDesejado = Math.max(0, Number(valorDesejado) || 0);
 
   const taxaJuros = customTaxa !== undefined && customTaxa !== null && customTaxa > 0
     ? Number(customTaxa)
-    : getRateForFlagAndInstallment(bandeiraCartao, nParcelas, tableType, customTablesList);
+    : getRateForFlagAndInstallment(bandeiraCartao, isDebit ? DEBIT_RATE_KEY : nParcelas, tableType, customTablesList);
 
   let valorSolicitado = 0;
   let valorJuros = 0;
@@ -760,13 +823,15 @@ export function buildWhatsAppSimulationMessage({
   valorTotal,
   parcelas,
   valorParcela,
-  bandeira
+  bandeira,
+  isDebit = false
 }: {
   valorSolicitado: number;
   valorTotal: number;
   parcelas: number;
   valorParcela: number;
   bandeira?: string;
+  isDebit?: boolean;
 }): string {
   const formatMoney = (val: number) => {
     return Number(val || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -784,8 +849,8 @@ export function buildWhatsAppSimulationMessage({
   return `✨ SIMULADOR OFICIAL CM CRED ✨\n\n` +
     `💳 BANDEIRA: ${flagDisplay}\n` +
     `💸 VALOR LIBERADO NO PIX: R$ ${formatMoney(valorSolicitado)}\n` +
-    `⏳ PRAZO: ${parcelas}x fixas\n` +
-    `⚡ PARCELA: R$ ${formatMoney(valorParcela)}\n` +
+    `⏳ PRAZO: ${isDebit ? '1x Débito (À vista)' : `${parcelas}x fixas`}\n` +
+    `⚡ ${isDebit ? 'VALOR DÉBITO' : 'PARCELA'}: R$ ${formatMoney(valorParcela)}\n` +
     `💰 TOTAL NO CARTÃO: R$ ${formatMoney(valorTotal)}`;
 }
 
@@ -806,7 +871,8 @@ export function resolveMachineFeeRate({
   observations,
   explicitRate,
   explicitAmount,
-  grossAmount = 0
+  grossAmount = 0,
+  isDebit = false
 }: {
   machine?: any;
   cardFlag?: string;
@@ -815,17 +881,21 @@ export function resolveMachineFeeRate({
   explicitRate?: number | null;
   explicitAmount?: number | null;
   grossAmount?: number;
+  isDebit?: boolean;
 }): MachineRetentionInfo {
-  const inst = Math.min(18, Math.max(1, Number(installments) || 1));
+  const debitMode = Boolean(isDebit) || Boolean(observations && /1x\s*d[eé]bito|modalidade:\s*d[eé]bito/i.test(observations));
+  const inst = debitMode ? 1 : Math.min(18, Math.max(1, Number(installments) || 1));
   const flagKey = getFlagRateKey(cardFlag);
 
   // 1. Campo explícito gravado no banco ou override manual no lançamento
-  if (explicitRate !== undefined && explicitRate !== null && Number(explicitRate) > 0) {
+  if (explicitRate !== undefined && explicitRate !== null && Number(explicitRate) >= 0 && (explicitRate !== 0 || debitMode)) {
     const rate = Number(explicitRate);
-    const amount = (explicitAmount !== undefined && explicitAmount !== null && Number(explicitAmount) > 0)
-      ? Number(Number(explicitAmount).toFixed(2))
-      : Number((grossAmount * (rate / 100)).toFixed(2));
-    return { rate, amount, source: 'database_field' };
+    if (rate > 0 || (debitMode && explicitRate !== undefined && explicitRate !== null)) {
+      const amount = (explicitAmount !== undefined && explicitAmount !== null && Number(explicitAmount) > 0)
+        ? Number(Number(explicitAmount).toFixed(2))
+        : Number((grossAmount * (rate / 100)).toFixed(2));
+      return { rate, amount, source: 'database_field' };
+    }
   }
 
   if (explicitAmount !== undefined && explicitAmount !== null && Number(explicitAmount) > 0) {
@@ -843,7 +913,9 @@ export function resolveMachineFeeRate({
       machine.installment_fees?.[flagKey];
 
     if (flagRates && typeof flagRates === 'object') {
-      const rateVal = flagRates[inst] ?? flagRates[String(inst)] ?? flagRates[`${inst}x`];
+      const rateVal = debitMode
+        ? (flagRates[DEBIT_RATE_KEY] ?? flagRates['0'] ?? flagRates['1x_debito'])
+        : (flagRates[inst] ?? flagRates[String(inst)] ?? flagRates[`${inst}x`]);
       if (rateVal !== undefined && rateVal !== null && Number(rateVal) > 0) {
         const rate = Number(rateVal);
         return {
@@ -854,11 +926,11 @@ export function resolveMachineFeeRate({
       }
     }
 
-    // 2b. Tabela direta de parcelas na máquina (1x a 18x)
+    // 2b. Tabela direta de parcelas na máquina (débito ou 1x a 18x)
     if (machine.installment_fees && typeof machine.installment_fees === 'object') {
-      const feeVal = machine.installment_fees[inst] ??
-        machine.installment_fees[String(inst)] ??
-        machine.installment_fees[`${inst}x`];
+      const feeVal = debitMode
+        ? (machine.installment_fees[DEBIT_RATE_KEY] ?? machine.installment_fees['0'])
+        : (machine.installment_fees[inst] ?? machine.installment_fees[String(inst)] ?? machine.installment_fees[`${inst}x`]);
       if (feeVal !== undefined && feeVal !== null && Number(feeVal) > 0) {
         const rate = Number(feeVal);
         return {
@@ -869,8 +941,8 @@ export function resolveMachineFeeRate({
       }
     }
 
-    // 2c. Taxa percentual geral da máquina
-    if (machine.fee_percentage !== undefined && machine.fee_percentage !== null && Number(machine.fee_percentage) > 0) {
+    // 2c. Taxa percentual geral da máquina (apenas para crédito ou se não houver MDR débito específico)
+    if (!debitMode && machine.fee_percentage !== undefined && machine.fee_percentage !== null && Number(machine.fee_percentage) > 0) {
       const rate = Number(machine.fee_percentage);
       return {
         rate,
@@ -900,8 +972,17 @@ export function resolveMachineFeeRate({
     }
   }
 
-  // 4. Tabela de Custo Real MDR de Maquininha POS (Stone, PagBank, Cielo, etc.)
-  // Custo de MDR por parcelamento (1x a 18x) cobrado pela adquirente da máquina
+  // 4. Fallback de mercado MDR para 1x Débito
+  if (debitMode) {
+    const debitRate = DEFAULT_MACHINE_DEBIT_MDR[flagKey] ?? 0.99;
+    return {
+      rate: Number(debitRate.toFixed(2)),
+      amount: Number((grossAmount * (debitRate / 100)).toFixed(2)),
+      source: 'default_table'
+    };
+  }
+
+  // 5. Tabela de Custo Real MDR de Maquininha POS (Crédito 1x a 18x)
   const DEFAULT_MACHINE_MDR_TIERS: Record<number, number> = {
     1: 1.20,
     2: 1.80,
@@ -970,6 +1051,8 @@ export interface LoanFinancialBreakdown {
   commissionAmount: number;
   companyNetProfit: number;
   installments: number;
+  isDebit: boolean;
+  installmentLabel: string;
   interestRate: number;
   cardBrand: string;
   settlementStatus: string;
@@ -983,6 +1066,8 @@ export function calculateLoanFinancials(loan: any): LoanFinancialBreakdown {
   const grossAmount = Number(loan.grossAmount) || Number(loan.approved_amount) || Number(loan.gross_amount) || (Number(loan.requested_amount) + Number(loan.profit)) || 0;
   const netAmount = Number(loan.netAmount) || Number(loan.requested_amount) || 0;
   const installments = Math.min(18, Math.max(1, Number(loan.installments) || 1));
+  const isDebit = Boolean(loan.isDebit) || Boolean(loan.observations && /1x\s*d[eé]bito|modalidade:\s*d[eé]bito/i.test(loan.observations));
+  const installmentLabel = isDebit ? '1x Débito' : `${installments}x`;
   const interestRate = Number(loan.interestRate) || Number(loan.interest_rate) || 0;
 
   // Bandeira
@@ -1003,7 +1088,8 @@ export function calculateLoanFinancials(loan: any): LoanFinancialBreakdown {
     observations: loan.observations,
     explicitRate: loan.machineFeeRate || loan.machine_fee_percentage,
     explicitAmount: loan.machineFeeAmount || loan.machine_fee_amount,
-    grossAmount
+    grossAmount,
+    isDebit
   });
 
   const machineNetReceipt = typeof loan.machineNetReceipt === 'number' ? loan.machineNetReceipt : Number(Math.max(0, grossAmount - machRes.amount).toFixed(2));
@@ -1035,6 +1121,8 @@ export function calculateLoanFinancials(loan: any): LoanFinancialBreakdown {
     commissionAmount,
     companyNetProfit,
     installments,
+    isDebit,
+    installmentLabel,
     interestRate,
     cardBrand,
     settlementStatus,
@@ -1177,7 +1265,7 @@ export interface NovaTabelaTaxasResultado {
   tipoTabela: string;
   faixaTaxas: FaixaTaxas;
   bandeiras: string[];
-  taxasPorParcelas: Record<number, number> | Record<string, Record<number, number>>;
+  taxasPorParcelas: Record<number | string, number> | Record<string, Record<number | string, number>>;
   dataCriacao: number; // timestamp em milissegundos
   dataCriacaoFormatada: string;
 }
@@ -1234,7 +1322,7 @@ export function criarNovaTabelaTaxas(params: CriarNovaTabelaTaxasParams): NovaTa
   let effectiveMax = typeof faixaTaxas?.max === 'number' ? faixaTaxas.max : 25;
 
   const normalizedTaxasPorParcelas: any = {};
-  const isNestedByFlag = Object.keys(taxasPorParcelas).some(k => isNaN(Number(k)));
+  const isNestedByFlag = Object.keys(taxasPorParcelas).some(k => k !== DEBIT_RATE_KEY && isNaN(Number(k)));
 
   if (isNestedByFlag) {
     // 1. Detecta min e max para expandir a faixa se o CEO informou taxas maiores que a faixa
@@ -1251,12 +1339,12 @@ export function criarNovaTabelaTaxas(params: CriarNovaTabelaTaxasParams): NovaTa
     for (const [flag, flagRates] of Object.entries(taxasPorParcelas as Record<string, Record<number | string, number>>)) {
       normalizedTaxasPorParcelas[flag] = {};
       for (const [pStr, rate] of Object.entries(flagRates || {})) {
-        const p = Number(pStr);
+        const keyOut: number | string = pStr === DEBIT_RATE_KEY ? DEBIT_RATE_KEY : Number(pStr);
         const numRate = Number(rate);
         if (isNaN(numRate)) {
           throw new Error(`Taxa inválida informada para a parcela ${pStr} na bandeira ${flag}.`);
         }
-        normalizedTaxasPorParcelas[flag][p] = Number(numRate.toFixed(2));
+        normalizedTaxasPorParcelas[flag][keyOut] = Number(numRate.toFixed(2));
       }
     }
   } else {
@@ -1269,12 +1357,12 @@ export function criarNovaTabelaTaxas(params: CriarNovaTabelaTaxasParams): NovaTa
     }
 
     for (const [pStr, rate] of Object.entries(taxasPorParcelas as Record<number | string, number>)) {
-      const p = Number(pStr);
+      const keyOut: number | string = pStr === DEBIT_RATE_KEY ? DEBIT_RATE_KEY : Number(pStr);
       const numRate = Number(rate);
       if (isNaN(numRate)) {
         throw new Error(`Taxa inválida informada para a parcela ${pStr}.`);
       }
-      normalizedTaxasPorParcelas[p] = Number(numRate.toFixed(2));
+      normalizedTaxasPorParcelas[keyOut] = Number(numRate.toFixed(2));
     }
   }
 

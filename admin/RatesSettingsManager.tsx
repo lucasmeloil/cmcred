@@ -48,7 +48,10 @@ import {
   type NovaTabelaTaxasResultado,
   fetchCustomTablesFromDatabase,
   saveCustomTableToDatabase,
-  deleteCustomTableFromDatabase
+  deleteCustomTableFromDatabase,
+  DEBIT_RATE_KEY,
+  DEFAULT_DEBIT_RATES_T1,
+  DEFAULT_DEBIT_RATES_T2
 } from '../lib/rates';
 import { RateInput } from './RateInput';
 
@@ -74,7 +77,8 @@ const RatesSettingsManager: React.FC = () => {
   const [editingTableId, setEditingTableId] = useState<string | null>(null);
   const [customTables, setCustomTables] = useState<NovaTabelaTaxasResultado[]>([]);
 
-  const DEFAULT_PARCELAS_RATES: Record<number, number> = {
+  const DEFAULT_PARCELAS_RATES: Record<number | string, number> = {
+    [DEBIT_RATE_KEY]: 3.50,
     1: 7.10, 2: 8.25, 3: 8.75, 4: 9.50, 5: 9.99, 6: 10.75,
     7: 11.25, 8: 11.75, 9: 12.25, 10: 12.99, 11: 13.75, 12: 14.49,
     13: 15.50, 14: 16.00, 15: 16.80, 16: 17.50, 17: 18.00, 18: 19.99
@@ -83,7 +87,7 @@ const RatesSettingsManager: React.FC = () => {
   const [newTableForm, setNewTableForm] = useState({
     nomeTabela: '',
     tipoTabela: 'Flex',
-    minTaxa: 5.0,
+    minTaxa: 3.0,
     maxTaxa: 25.0,
     bandeiras: ['MASTER / VISA', 'BANESE / ELO', 'AMERICAN EXPRESS'],
     activeModalFlag: 'MASTER / VISA',
@@ -94,14 +98,14 @@ const RatesSettingsManager: React.FC = () => {
       'MASTER / VISA': { ...DEFAULT_PARCELAS_RATES },
       'BANESE / ELO': { ...DEFAULT_PARCELAS_RATES },
       'AMERICAN EXPRESS': { ...DEFAULT_PARCELAS_RATES }
-    } as Record<string, Record<number, number>>,
+    } as Record<string, Record<number | string, number>>,
     simGrossAmount: 1000,
-    simInstallment: 10
+    simInstallment: 10 as number | string
   });
 
   // Estados de Taxas
-  const [ratesT1, setRatesT1] = useState<Record<string, Record<number, number>>>(getCustomCardRates('tabela_1'));
-  const [ratesT2, setRatesT2] = useState<Record<string, Record<number, number>>>(getCustomCardRates('tabela_2'));
+  const [ratesT1, setRatesT1] = useState<Record<string, Record<number | string, number>>>(getCustomCardRates('tabela_1'));
+  const [ratesT2, setRatesT2] = useState<Record<string, Record<number | string, number>>>(getCustomCardRates('tabela_2'));
   const [flags, setFlags] = useState<CardFlagOption[]>(getCustomCardFlags());
   const [selectedFlagKey, setSelectedFlagKey] = useState<string>('VISA_MASTER');
   const [hasChanges, setHasChanges] = useState<boolean>(false);
@@ -110,7 +114,7 @@ const RatesSettingsManager: React.FC = () => {
 
   // Estados do Simulador de Teste Rápido
   const [testAmount, setTestAmount] = useState<number>(1800);
-  const [testInstallments, setTestInstallments] = useState<number>(8);
+  const [testInstallments, setTestInstallments] = useState<number | string>(8);
   const [testType, setTestType] = useState<'Valor Líquido' | 'Valor Bruto'>('Valor Líquido');
 
   const currentRates = activeTable === 'tabela_1' ? ratesT1 : ratesT2;
@@ -200,8 +204,8 @@ const RatesSettingsManager: React.FC = () => {
     return () => clearTimeout(timer);
   }, [hasChanges, ratesT1, ratesT2, flags, activeTable, logAudit]);
 
-  // Alterar taxa individual
-  const handleRateChange = (flagKey: string, installment: number, value: number | string) => {
+  // Alterar taxa individual (1x Débito ou 1x a 18x Crédito)
+  const handleRateChange = (flagKey: string, installment: number | string, value: number | string) => {
     const num = typeof value === 'number' ? value : parseFloat(String(value).replace(',', '.'));
     const cleanVal = isNaN(num) ? 0 : Math.max(0, num);
     
@@ -304,7 +308,9 @@ const RatesSettingsManager: React.FC = () => {
       color: '#6366f1'
     };
 
-    const initialRates: Record<number, number> = {};
+    const initialRates: Record<number | string, number> = {
+      [DEBIT_RATE_KEY]: currentRates['VISA_MASTER']?.[DEBIT_RATE_KEY] ?? (activeTable === 'tabela_1' ? 3.50 : 2.99)
+    };
     for (let i = 1; i <= 18; i++) {
       initialRates[i] = currentRates['VISA_MASTER']?.[i] ?? (5.0 + i * 0.75);
     }
@@ -445,16 +451,17 @@ const RatesSettingsManager: React.FC = () => {
     addNotification(`Bandeira renomeada para "${clean}" com sucesso!`, 'sucesso');
   };
 
-  // Alterar taxa da bandeira ativa
-  const handleRateChangeInNewTable = (installment: number, val: number) => {
+  // Alterar taxa da bandeira ativa (1x Débito ou 1x a 18x Crédito)
+  const handleRateChangeInNewTable = (installment: number | string, val: number) => {
     setNewTableForm(prev => {
       const activeFlag = prev.activeModalFlag || prev.bandeiras[0] || 'VISA';
       const currentFlagRates = prev.taxasPorBandeira[activeFlag] || { ...DEFAULT_PARCELAS_RATES };
       const newRates = { ...currentFlagRates, [installment]: val };
-      // Expande automaticamente a faixa máxima para não travar taxas maiores (ex: 19.99% ou superiores)
       const autoMax = val > prev.maxTaxa ? Math.max(prev.maxTaxa, Math.ceil(val * 10) / 10) : prev.maxTaxa;
+      const autoMin = val > 0 && val < prev.minTaxa ? Number(val.toFixed(2)) : prev.minTaxa;
       return {
         ...prev,
+        minTaxa: autoMin,
         maxTaxa: autoMax,
         taxasPorBandeira: {
           ...prev.taxasPorBandeira,
@@ -467,14 +474,14 @@ const RatesSettingsManager: React.FC = () => {
   const handleOpenCreateModal = () => {
     setEditingTableId(null);
     const initialFlags = ['MASTER / VISA', 'BANESE / ELO', 'AMERICAN EXPRESS'];
-    const initialRates: Record<string, Record<number, number>> = {};
+    const initialRates: Record<string, Record<number | string, number>> = {};
     initialFlags.forEach(f => {
       initialRates[f] = { ...DEFAULT_PARCELAS_RATES };
     });
     setNewTableForm({
       nomeTabela: '',
       tipoTabela: 'Flex',
-      minTaxa: 5.0,
+      minTaxa: 3.0,
       maxTaxa: 25.0,
       bandeiras: initialFlags,
       activeModalFlag: 'MASTER / VISA',
@@ -495,26 +502,25 @@ const RatesSettingsManager: React.FC = () => {
       ? [...tabela.bandeiras]
       : ['MASTER / VISA', 'BANESE / ELO', 'AMERICAN EXPRESS'];
 
-    const ratesByFlag: Record<string, Record<number, number>> = {};
+    const ratesByFlag: Record<string, Record<number | string, number>> = {};
     const rawRates = tabela.taxasPorParcelas || {};
-    const isNested = Object.keys(rawRates).some(k => isNaN(Number(k)));
+    const isNested = Object.keys(rawRates).some(k => k !== DEBIT_RATE_KEY && isNaN(Number(k)));
 
     if (isNested) {
       for (const flag of flagsList) {
         if ((rawRates as any)[flag] && typeof (rawRates as any)[flag] === 'object') {
-          ratesByFlag[flag] = { ...(rawRates as any)[flag] };
+          ratesByFlag[flag] = { [DEBIT_RATE_KEY]: DEFAULT_PARCELAS_RATES[DEBIT_RATE_KEY], ...(rawRates as any)[flag] };
         } else {
           const foundKey = Object.keys(rawRates).find(k => k.trim().toUpperCase() === flag.trim().toUpperCase());
           if (foundKey && typeof (rawRates as any)[foundKey] === 'object') {
-            ratesByFlag[flag] = { ...(rawRates as any)[foundKey] };
+            ratesByFlag[flag] = { [DEBIT_RATE_KEY]: DEFAULT_PARCELAS_RATES[DEBIT_RATE_KEY], ...(rawRates as any)[foundKey] };
           } else {
             ratesByFlag[flag] = { ...DEFAULT_PARCELAS_RATES };
           }
         }
       }
     } else {
-      // Se era plana (caso da tabela Delivery antes desta atualização), inicializa cada bandeira com uma cópia independente das taxas
-      const flatRates = { ...(rawRates as Record<number, number>) };
+      const flatRates = { ...(rawRates as Record<number | string, number>) };
       for (const flag of flagsList) {
         ratesByFlag[flag] = { ...DEFAULT_PARCELAS_RATES, ...flatRates };
       }
@@ -557,13 +563,16 @@ const RatesSettingsManager: React.FC = () => {
       setSaving(true);
       const existing = editingTableId ? customTables.find(t => t.id === editingTableId) : null;
 
-      // Sanitiza taxas garantindo que todas as 18 parcelas existam para cada bandeira
-      const sanitizedTaxas: Record<string, Record<number, number>> = {};
+      // Sanitiza taxas garantindo que 1x Débito e todas as 18 parcelas existam para cada bandeira
+      const sanitizedTaxas: Record<string, Record<number | string, number>> = {};
       let highestRate = Number(newTableForm.maxTaxa);
 
       newTableForm.bandeiras.forEach(b => {
         sanitizedTaxas[b] = {};
         const bRates = newTableForm.taxasPorBandeira[b] || DEFAULT_PARCELAS_RATES;
+        const debitVal = Number(bRates[DEBIT_RATE_KEY] ?? DEFAULT_PARCELAS_RATES[DEBIT_RATE_KEY] ?? 3.50);
+        sanitizedTaxas[b][DEBIT_RATE_KEY] = Number(debitVal.toFixed(2));
+        if (debitVal > highestRate) highestRate = Number(debitVal.toFixed(2));
         for (let i = 1; i <= 18; i++) {
           const val = Number(bRates[i] ?? DEFAULT_PARCELAS_RATES[i] ?? 0);
           sanitizedTaxas[b][i] = Number(val.toFixed(2));
@@ -635,16 +644,23 @@ const RatesSettingsManager: React.FC = () => {
     }
   };
 
-  // Simulação de teste em tempo real com as taxas ativas
+  // Simulação de teste em tempo real com as taxas ativas (suporta 1x Débito e 1x..18x Crédito)
   const testSimulation = useMemo(() => {
-    const currentRate = currentRates[selectedFlagKey]?.[testInstallments] ?? 0;
+    const isDebitTest = testInstallments === DEBIT_RATE_KEY;
+    const defaultDebit = activeTable === 'tabela_2'
+      ? (DEFAULT_DEBIT_RATES_T2[selectedFlagKey] ?? 2.99)
+      : (DEFAULT_DEBIT_RATES_T1[selectedFlagKey] ?? 3.50);
+    const currentRate = isDebitTest
+      ? (currentRates[selectedFlagKey]?.[DEBIT_RATE_KEY] ?? defaultDebit)
+      : (currentRates[selectedFlagKey]?.[testInstallments] ?? 0);
     return calculateLoanSimulation({
       valorDesejado: testAmount,
-      parcelas: testInstallments,
+      parcelas: isDebitTest ? 1 : Number(testInstallments),
       tipoCalculo: testType,
       bandeiraCartao: selectedFlagKey,
       tableType: activeTable,
-      customTaxa: currentRate
+      customTaxa: currentRate,
+      isDebit: isDebitTest
     });
   }, [testAmount, testInstallments, testType, selectedFlagKey, currentRates, activeTable]);
 
@@ -1065,6 +1081,57 @@ const RatesSettingsManager: React.FC = () => {
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: '1rem' }}>
+                {/* Card Destacado: 1x Débito */}
+                {(() => {
+                  const defaultDebit = activeTable === 'tabela_2'
+                    ? (DEFAULT_DEBIT_RATES_T2[selectedFlagKey] ?? 2.99)
+                    : (DEFAULT_DEBIT_RATES_T1[selectedFlagKey] ?? 3.50);
+                  const debitVal = currentRates[selectedFlagKey]?.[DEBIT_RATE_KEY] ?? defaultDebit;
+                  return (
+                    <div
+                      key={DEBIT_RATE_KEY}
+                      style={{
+                        background: 'linear-gradient(180deg, #eff6ff 0%, #ffffff 100%)',
+                        border: '2px solid #3b82f6',
+                        borderRadius: '16px',
+                        padding: '1rem',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: '0.5rem',
+                        transition: 'all 0.2s',
+                        boxShadow: '0 4px 12px rgba(37, 99, 235, 0.12)'
+                      }}
+                    >
+                      <span style={{ color: '#1d4ed8', fontWeight: 900, fontSize: '0.95rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                        1x Débito
+                      </span>
+                      <div style={{ position: 'relative', width: '100%' }}>
+                        <RateInput
+                          key={`${activeTable}-${selectedFlagKey}-${DEBIT_RATE_KEY}`}
+                          value={debitVal}
+                          readOnly={!isAdmin}
+                          onChange={newVal => {
+                            if (!isAdmin) return;
+                            handleRateChange(selectedFlagKey, DEBIT_RATE_KEY, newVal);
+                          }}
+                          style={{
+                            ...inputRateStyle,
+                            borderColor: '#93c5fd',
+                            color: '#1e3a8a',
+                            background: !isAdmin ? '#f1f5f9' : '#ffffff',
+                            cursor: !isAdmin ? 'default' : 'text'
+                          }}
+                          placeholder="0,00"
+                        />
+                        <span style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)', color: '#3b82f6', fontSize: '0.8rem', fontWeight: 800, pointerEvents: 'none' }}>
+                          %
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {Array.from({ length: 18 }, (_, i) => i + 1).map(n => {
                   const currentVal = currentRates[selectedFlagKey]?.[n] ?? 0;
                   return (
@@ -1177,9 +1244,10 @@ const RatesSettingsManager: React.FC = () => {
                     <label style={{ fontSize: '0.75rem', fontWeight: 800, color: '#64748b', display: 'block', marginBottom: '0.4rem', textTransform: 'uppercase' }}>Vezes (Parcelas)</label>
                     <select
                       value={testInstallments}
-                      onChange={e => setTestInstallments(Number(e.target.value))}
+                      onChange={e => setTestInstallments(e.target.value === DEBIT_RATE_KEY ? DEBIT_RATE_KEY : Number(e.target.value))}
                       style={{ ...inputRateStyle, textAlign: 'left', padding: '0.75rem', fontSize: '1rem' }}
                     >
+                      <option value={DEBIT_RATE_KEY}>1x Débito</option>
                       {Array.from({ length: 18 }, (_, i) => i + 1).map(n => (
                         <option key={n} value={n}>{n}x</option>
                       ))}
@@ -1194,7 +1262,7 @@ const RatesSettingsManager: React.FC = () => {
                     <strong style={{ color: '#0f172a', fontSize: '0.9rem' }}>{activeFlag?.name}</strong>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span style={{ color: '#64748b', fontSize: '0.85rem', fontWeight: 600 }}>Taxa ({testInstallments}x):</span>
+                    <span style={{ color: '#64748b', fontSize: '0.85rem', fontWeight: 600 }}>Taxa ({testInstallments === DEBIT_RATE_KEY ? '1x Débito' : `${testInstallments}x`}):</span>
                     <strong style={{ color: '#ef4444', fontSize: '0.95rem' }}>{testSimulation.taxaJuros.toFixed(2)}%</strong>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -1209,7 +1277,7 @@ const RatesSettingsManager: React.FC = () => {
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span style={{ color: '#0f172a', fontSize: '0.95rem', fontWeight: 800 }}>Valor da Parcela:</span>
                     <strong style={{ color: '#d97706', fontSize: '1.4rem' }}>
-                      {testInstallments}x de R$ {testSimulation.valorParcela.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      {testInstallments === DEBIT_RATE_KEY ? '1x Débito' : `${testInstallments}x`} de R$ {testSimulation.valorParcela.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </strong>
                   </div>
                 </div>
@@ -1549,6 +1617,50 @@ const RatesSettingsManager: React.FC = () => {
                     </div>
 
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '0.6rem' }}>
+                      {/* Campo 1x Débito na tabela customizada */}
+                      {(() => {
+                        const debitVal = flagRates[DEBIT_RATE_KEY] ?? DEFAULT_PARCELAS_RATES[DEBIT_RATE_KEY] ?? 3.50;
+                        return (
+                          <div
+                            key={DEBIT_RATE_KEY}
+                            style={{
+                              background: '#eff6ff',
+                              border: '2px solid #3b82f6',
+                              borderRadius: '12px',
+                              padding: '0.5rem',
+                              textAlign: 'center',
+                              transition: 'border-color 0.2s'
+                            }}
+                          >
+                            <span style={{ fontSize: '0.72rem', fontWeight: 900, color: '#1d4ed8', display: 'block', marginBottom: '0.2rem' }}>
+                              1x Débito
+                            </span>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={debitVal === 0 ? '' : debitVal}
+                              placeholder="0,00"
+                              onChange={e => {
+                                const raw = e.target.value;
+                                const parsed = parseFloat(raw);
+                                handleRateChangeInNewTable(DEBIT_RATE_KEY, raw === '' ? 0 : (isNaN(parsed) ? 0 : Math.max(0, parsed)));
+                              }}
+                              style={{
+                                width: '100%',
+                                border: 'none',
+                                background: 'transparent',
+                                textAlign: 'center',
+                                fontWeight: 900,
+                                fontSize: '0.9rem',
+                                color: '#1e3a8a',
+                                outline: 'none'
+                              }}
+                            />
+                          </div>
+                        );
+                      })()}
+
                       {Array.from({ length: 18 }, (_, i) => i + 1).map(installment => {
                         const currentVal = flagRates[installment] ?? 0;
                         const isOutOfRange = (currentVal < newTableForm.minTaxa && currentVal > 0) || (newTableForm.maxTaxa > 0 && currentVal > newTableForm.maxTaxa);
@@ -1608,7 +1720,8 @@ const RatesSettingsManager: React.FC = () => {
                 const activeFlag = newTableForm.activeModalFlag || newTableForm.bandeiras[0] || 'VISA';
                 const flagRates = newTableForm.taxasPorBandeira[activeFlag] || DEFAULT_PARCELAS_RATES;
                 const simRate = flagRates[newTableForm.simInstallment] ?? 0;
-                const liquidoCalculado = calcularValorLiquido(newTableForm.simGrossAmount, newTableForm.simInstallment, simRate);
+                const simParcelasNum = newTableForm.simInstallment === DEBIT_RATE_KEY ? 1 : Number(newTableForm.simInstallment);
+                const liquidoCalculado = calcularValorLiquido(newTableForm.simGrossAmount, simParcelasNum, simRate);
 
                 return (
                   <div style={{ background: '#f0fdf4', padding: '1.25rem', borderRadius: '16px', border: '1.5px solid #bbf7d0', marginBottom: '2rem' }}>
@@ -1631,9 +1744,10 @@ const RatesSettingsManager: React.FC = () => {
                         <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#166534' }}>Parcelas:</span>
                         <select
                           value={newTableForm.simInstallment}
-                          onChange={e => setNewTableForm(prev => ({ ...prev, simInstallment: Number(e.target.value) }))}
+                          onChange={e => setNewTableForm(prev => ({ ...prev, simInstallment: e.target.value === DEBIT_RATE_KEY ? DEBIT_RATE_KEY : Number(e.target.value) }))}
                           style={{ ...inputRateStyle, textAlign: 'left', padding: '0.5rem 0.8rem', fontSize: '0.9rem', fontWeight: 700 }}
                         >
+                          <option value={DEBIT_RATE_KEY}>1x Débito</option>
                           {Array.from({ length: 18 }, (_, i) => i + 1).map(n => (
                             <option key={n} value={n}>{n}x</option>
                           ))}
